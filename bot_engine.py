@@ -12,6 +12,43 @@ def get_dhan_client(client_id: str, access_token: str, proxy_url: str | None = N
     return dhanhq(ctx)
 
 
+def get_account_funds(dhan: dhanhq) -> dict:
+    """Fetch available cash/margin balance from Dhan."""
+    try:
+        resp = dhan.get_fund_limits()
+        data = resp.get("data", {}) if isinstance(resp, dict) else {}
+        return {
+            "ok": resp.get("status") == "success",
+            "available": float(data.get("availabelBalance") or data.get("availableBalance") or 0.0),
+            "utilized": float(data.get("utilizedAmount") or 0.0),
+            "raw": resp,
+        }
+    except Exception as e:
+        return {"ok": False, "available": 0.0, "utilized": 0.0, "error": str(e)}
+
+
+def get_order_book(dhan: dhanhq) -> list[dict]:
+    """Fetch today's order book from Dhan."""
+    try:
+        resp = dhan.get_order_list()
+        if isinstance(resp, dict) and resp.get("status") == "success":
+            return resp.get("data") or []
+        return []
+    except Exception:
+        return []
+
+
+def get_open_positions(dhan: dhanhq) -> list[dict]:
+    """Fetch live open positions from Dhan."""
+    try:
+        resp = dhan.get_positions()
+        if isinstance(resp, dict) and resp.get("status") == "success":
+            return resp.get("data") or []
+        return []
+    except Exception:
+        return []
+
+
 def check_leo_quanta_entry(candles: list[dict]):
     """
     Pure LEO QUANTA entry rule:
@@ -49,17 +86,22 @@ def place_real_order(
     signal: dict,
     signal_key: str,
     state: dict,
-    live_enabled: bool = False,
+    bot_active: bool = False,
+    live_mode: bool = False,
     max_trades_per_day: int = 3,
     place_sl_order: bool = True,
 ):
-    """Execute a live BUY order on Dhan with strict safety guards."""
+    """Execute a Paper or Real-Money BUY order on Dhan with strict safety guards."""
     today = datetime.now().strftime("%Y-%m-%d")
     if state.get("trade_date") != today:
         state["trade_date"] = today
         state["executed_keys"] = set()
         state["daily_trades"] = 0
         state["trade_log"] = []
+        state["paper_positions"] = []
+
+    if not bot_active:
+        return {"status": "BOT_OFF", "reason": "Bot switch is OFF"}
 
     if signal_key in state["executed_keys"]:
         return {"status": "SKIPPED", "reason": "Setup already traded today"}
@@ -67,20 +109,25 @@ def place_real_order(
     if state["daily_trades"] >= max_trades_per_day:
         return {"status": "BLOCKED", "reason": f"Daily limit ({max_trades_per_day}) reached"}
 
-    if not live_enabled:
+    # PAPER TRADING MODE (no real money order sent)
+    if not live_mode:
         log = {
             "time": datetime.now().strftime("%H:%M:%S"),
+            "mode": "PAPER",
             "signal": signal_key,
             "qty": int(quantity),
             "entry": signal["entry_price"],
             "sl": signal["stop_loss"],
-            "status": "DRY_RUN",
-            "order_id": "-",
+            "status": "PAPER_FILLED",
+            "order_id": f"PAPER-{len(state['trade_log']) + 1}",
         }
         state["executed_keys"].add(signal_key)
+        state["daily_trades"] += 1
         state["trade_log"].append(log)
+        state["paper_positions"].append(log)
         return log
 
+    # REAL MONEY MODE (live DhanHQ order through TrueIP static IPv6)
     corr_id = f"lq_{datetime.now().strftime('%H%M%S')}_{security_id}"[-30:]
 
     entry_resp = dhan.place_order(
@@ -121,6 +168,7 @@ def place_real_order(
 
     log = {
         "time": datetime.now().strftime("%H:%M:%S"),
+        "mode": "REAL_MONEY",
         "signal": signal_key,
         "qty": int(quantity),
         "entry": signal["entry_price"],
