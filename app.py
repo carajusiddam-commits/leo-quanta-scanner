@@ -242,7 +242,7 @@ def run_leo_quanta_on_strike(
 
 
 # =============================================================================
-# 3. RATE-LIMIT-SAFE DHANHQ DATA & ORDER HELPERS
+# 3. RATE-LIMIT-SAFE DHANHQ DATA & ORDER HELPERS (STRICT DATE FILTERING)
 # =============================================================================
 @st.cache_data(ttl=3600)
 def load_dhan_scrip_master() -> pd.DataFrame:
@@ -291,7 +291,13 @@ def fetch_single_strike(args):
         "epoch": data["timestamp"], "open": data["open"], "high": data["high"],
         "low": data["low"], "close": data["close"],
     })
-    df["timestamp"] = pd.to_datetime(df["epoch"], unit="s", utc=True).dt.tz_convert("Asia/Kolkata").dt.strftime("%H:%M")
+    dt_ist = pd.to_datetime(df["epoch"], unit="s", utc=True).dt.tz_convert("Asia/Kolkata")
+    df["trade_date"] = dt_ist.dt.strftime("%Y-%m-%d")
+    # STRICT FIX: Keep ONLY candles that actually belong to scan_date (never bleed into Monday!)
+    df = df[df["trade_date"] == date_str].copy()
+    if df.empty:
+        return None
+    df["timestamp"] = dt_ist.loc[df.index].dt.strftime("%H:%M")
     return sec_id, label, s, opt_type, df[["timestamp", "open", "high", "low", "close"]]
 
 def execute_entries_auto(trades_df: pd.DataFrame, mode: str, dhan: dhanhq, date_str: str, auto_sl_live: bool):
@@ -409,7 +415,7 @@ def render_trade_log_html(df: pd.DataFrame):
     )
 
 # =============================================================================
-# 4. SIDEBAR CONTROLS (NEVER FLASHES DURING BACKGROUND SYNC)
+# 4. SIDEBAR CONTROLS
 # =============================================================================
 with st.sidebar:
     st.markdown('<div class="sidebar-brand"><div class="sidebar-brand-title">LEO QUANTA ⚡</div><div class="sidebar-brand-sub">Auto-Trading Bot</div></div>', unsafe_allow_html=True)
@@ -434,8 +440,8 @@ with st.sidebar:
         max_sweep_depth = st.number_input("Max Sweep Depth (pts)", value=15.0, step=1.0)
         min_buffer = st.number_input("Min Buffer Above Pivot (pts)", value=5.0, step=0.5)
         auto_hide_weak = st.checkbox("Auto-hide weak entries (<1% move)", value=True)
-        enable_same_min_cap = st.checkbox("Cap entries at same minute", value=True)
-        max_entries_per_min = st.number_input("Max Entries Per Minute", min_value=1, max_value=20, value=2, step=1)
+        enable_same_min_cap = st.checkbox("Only 1 entry per minute (no duplicate minute entries)", value=True)
+        max_entries_per_min = st.number_input("Max Entries Per Minute", min_value=1, max_value=20, value=1, step=1)
     with st.expander("⚡ Safety", expanded=True):
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
 
@@ -490,7 +496,7 @@ def live_market_panel():
 
     dhan = dhanhq(DhanContext(dhan_client_id.strip(), dhan_access_token.strip()))
 
-    # 1) Available Broker Capital (silent update)
+    # 1) Available Broker Capital
     avail_bal = utilized_amt = sod_limit = 0.0
     try:
         funds = dhan.get_fund_limits()
@@ -511,6 +517,12 @@ def live_market_panel():
         """,
         unsafe_allow_html=True,
     )
+
+    # STRICT WEEKEND BLOCK: Never scan or show entries/profits on Saturday or Sunday
+    if scan_date.weekday() >= 5:
+        day_name = scan_date.strftime("%A")
+        st.warning(f"NSE is CLOSED on **{scan_date.strftime('%d %b %Y')} ({day_name})**. Select a trading day (Monday–Friday) to view real market data.")
+        return
 
     date_str = scan_date.strftime("%Y-%m-%d")
     next_day = (scan_date + timedelta(days=1)).strftime("%Y-%m-%d")
@@ -544,7 +556,7 @@ def live_market_panel():
                 tasks.append((dhan_client_id.strip(), dhan_access_token.strip(), sec_id, exch_seg, f"{index_choice} {s} {opt_type}", s, opt_type, date_str, next_day))
 
     all_trades, strike_summary = [], []
-    with ThreadPoolExecutor(max_workers=4) as ex:  # Safe inside DhanHQ 5 req/sec Data API limit
+    with ThreadPoolExecutor(max_workers=4) as ex:
         futures = [ex.submit(fetch_single_strike, t) for t in tasks]
         for fut in as_completed(futures):
             res = fut.result()
@@ -576,7 +588,7 @@ def live_market_panel():
                 all_trades.append(tr)
 
     if not strike_summary:
-        st.info("Market closed or no real NSE intraday data returned for the selected date/range.")
+        st.info("No real NSE intraday data returned for the selected date/range.")
         return
 
     df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
@@ -648,7 +660,7 @@ def live_market_panel():
     render_strike_table_html(df_sum, price_min, price_max)
 
     if not df_trades.empty:
-        st.markdown('<div class="lq-section-header"><span class="lq-section-title">📜 Trade Log</span><span class="lq-section-badge badge-purple">CHRONOLOGICAL</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="lq-section-header"><span class="lq-section-title">📜 Trade Log</span><span class="lq-section-badge badge-purple">1 ENTRY PER MIN</span></div>', unsafe_allow_html=True)
         render_trade_log_html(df_trades)
 
 live_market_panel()
