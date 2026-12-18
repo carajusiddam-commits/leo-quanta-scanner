@@ -1,3 +1,4 @@
+import streamlit as st
 import pandas as pd
 from bot_engine import (
     get_dhan_client,
@@ -8,9 +9,15 @@ from bot_engine import (
     place_real_order,
 )
 
+st.set_page_config(page_title="LEO QUANTA Trading Bot", layout="wide")
+
+# Read credentials securely from Streamlit Secrets
 CLIENT_ID = st.secrets.get("DHAN_CLIENT_ID")
 ACCESS_TOKEN = st.secrets.get("DHAN_ACCESS_TOKEN")
 PROXY_URL = st.secrets.get("PROXY_URL")
+LICENSES = st.secrets.get("licenses", {})
+
+# Initialize DhanHQ through your TrueIP static IPv6 proxy
 dhan = get_dhan_client(CLIENT_ID, ACCESS_TOKEN, PROXY_URL)
 
 if "bot_state" not in st.session_state:
@@ -33,7 +40,13 @@ with st.sidebar:
     if st.button("🔄 Refresh Broker Data"):
         st.rerun()
 
+    st.divider()
+    st.caption(f"Connected Client ID: {CLIENT_ID}")
+    if LICENSES:
+        st.caption(f"Active Licenses: {len(LICENSES)}")
+
 # --- ACCOUNT BALANCE & STATUS BAR ---
+st.title("🦁 LEO QUANTA Trading Bot")
 funds = get_account_funds(dhan)
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Available Balance", f"₹{funds['available']:,.2f}")
