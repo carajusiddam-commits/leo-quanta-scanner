@@ -265,38 +265,6 @@ def inject_v2_theme(theme_mode: str = "Day Mode") -> None:
             color: {text_main};
         }}
 
-        /* Bottom Sunrise + Lion Silhouette Banner */
-        .lq-sunrise-footer {{
-            margin-top: 24px;
-            border-radius: 18px;
-            padding: 34px 24px;
-            text-align: center;
-            color: #ffffff;
-            background:
-                radial-gradient(circle at 50% 95%, rgba(251, 191, 36, 0.85) 0%, rgba(234, 88, 12, 0.65) 32%, rgba(15, 23, 42, 0.92) 75%),
-                linear-gradient(180deg, #06152f 0%, #1d4ed8 60%, #f97316 100%);
-            border: 1px solid rgba(147, 197, 253, 0.35);
-            box-shadow: 0 12px 28px rgba(6, 21, 47, 0.18);
-        }}
-        .lq-sunrise-lion {{
-            font-size: 36px;
-            line-height: 1;
-            margin-bottom: 6px;
-        }}
-        .lq-sunrise-brand {{
-            font-size: 21px;
-            font-weight: 900;
-            letter-spacing: 0.07em;
-            color: #ffffff;
-        }}
-        .lq-sunrise-tag {{
-            font-size: 11.5px;
-            font-weight: 700;
-            letter-spacing: 0.12em;
-            color: #fde68a;
-            margin-top: 5px;
-        }}
-
         @media (max-width: 1100px) {{
             .lq-kpi-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
         }}
