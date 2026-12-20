@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import streamlit as st
@@ -9,73 +10,16 @@ DEFAULT_PROXY_PORT = "11520"
 DEFAULT_PROXY_USER = "u1520_2bb8dc27"
 DEFAULT_PROXY_PASS = "J9KGQL8RP2AX5Rks"
 
+# Configure allowed users here: {"user_id": "password"}
+# You can also override/add users in Streamlit Secrets under [users]
+DEFAULT_USERS = {
+    "admin": "LeoQuanta@2026",
+    "siddam": "Raju@2026",
+}
+
 
 def _default_proxy_url() -> str:
     return f"http://{DEFAULT_PROXY_USER}:{DEFAULT_PROXY_PASS}@{DEFAULT_PROXY_HOST}:{DEFAULT_PROXY_PORT}"
-
-
-def load_saved_credentials() -> dict:
-    data = {
-        "user_id": str(st.secrets.get("AUTH_USER", "") or ""),
-        "dhan_client_id": str(st.secrets.get("DHAN_CLIENT_ID", "") or ""),
-        "dhan_access_token": str(st.secrets.get("DHAN_ACCESS_TOKEN", "") or ""),
-        "proxy_url": str(st.secrets.get("DHAN_PROXY_URL", "") or _default_proxy_url()),
-    }
-
-    if os.path.exists(CREDENTIALS_FILE):
-        try:
-            with open(CREDENTIALS_FILE, "r", encoding="utf-8") as f:
-                disk_data = json.load(f)
-                if isinstance(disk_data, dict):
-                    for k in data:
-                        if disk_data.get(k):
-                            data[k] = str(disk_data[k])
-        except Exception:
-            pass
-
-    for k in data:
-        ss_key = f"lq_cred_{k}"
-        if ss_key in st.session_state and str(st.session_state[ss_key]).strip():
-            data[k] = str(st.session_state[ss_key]).strip()
-
-    return data
-
-
-def save_credentials_to_state_and_file(
-    user_id: str,
-    dhan_client_id: str,
-    dhan_access_token: str,
-    proxy_url: str,
-) -> dict:
-    clean = {
-        "user_id": user_id.strip(),
-        "dhan_client_id": dhan_client_id.strip(),
-        "dhan_access_token": dhan_access_token.strip(),
-        "proxy_url": proxy_url.strip(),
-    }
-
-    st.session_state["lq_cred_user_id"] = clean["user_id"]
-    st.session_state["lq_cred_dhan_client_id"] = clean["dhan_client_id"]
-    st.session_state["lq_cred_dhan_access_token"] = clean["dhan_access_token"]
-    st.session_state["lq_cred_proxy_url"] = clean["proxy_url"]
-
-    # Also sync common session keys if used elsewhere
-    if clean["user_id"]:
-        st.session_state["auth_user"] = clean["user_id"]
-    if clean["dhan_client_id"]:
-        st.session_state["dhan_client_id"] = clean["dhan_client_id"]
-    if clean["dhan_access_token"]:
-        st.session_state["dhan_access_token"] = clean["dhan_access_token"]
-        st.session_state["token_verified"] = True
-
-    try:
-        with open(CREDENTIALS_FILE, "w", encoding="utf-8") as f:
-            json.dump(clean, f, indent=2)
-    except Exception:
-        pass
-
-    apply_proxy_env(clean["proxy_url"])
-    return clean
 
 
 def apply_proxy_env(proxy_url: str) -> None:
@@ -87,48 +31,139 @@ def apply_proxy_env(proxy_url: str) -> None:
         os.environ["https_proxy"] = p
 
 
-def render_credentials_panel(expanded_default: bool = True) -> dict:
-    current = load_saved_credentials()
-    apply_proxy_env(current["proxy_url"])
+def get_allowed_users() -> dict:
+    users = dict(DEFAULT_USERS)
+    try:
+        secret_users = st.secrets.get("users", {})
+        if isinstance(secret_users, dict):
+            for uid, pwd in secret_users.items():
+                if str(uid).strip() and str(pwd):
+                    users[str(uid).strip()] = str(pwd)
+    except Exception:
+        pass
+    return users
 
-    with st.expander("🔑 Daily Credentials & Static IP (No Code Edit Needed)", expanded=expanded_default):
-        with st.form("lq_credentials_form", clear_on_submit=False):
-            user_id_val = st.text_input("User / Trader Name", value=current["user_id"], placeholder="e.g. Siddam Raju")
-            client_id_val = st.text_input("Dhan Client ID", value=current["dhan_client_id"], placeholder="Enter Dhan Client ID")
-            token_val = st.text_input(
-                "Dhan Access Token (24-Hour)",
-                value=current["dhan_access_token"],
+
+def _hash_pass(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def verify_user_login(user_id: str, password: str) -> bool:
+    uid = (user_id or "").strip()
+    pwd = password or ""
+    if not uid or not pwd:
+        return False
+    users = get_allowed_users()
+    if uid not in users:
+        return False
+    return _hash_pass(users[uid]) == _hash_pass(pwd)
+
+
+def clear_all_session_and_disk_credentials() -> None:
+    keys_to_clear = [
+        "lq_authenticated",
+        "lq_active_user",
+        "lq_dhan_client_id",
+        "lq_dhan_access_token",
+        "lq_dhan_proxy_url",
+        "auth_user",
+        "dhan_client_id",
+        "dhan_access_token",
+        "token_verified",
+        "lq_cred_user_id",
+        "lq_cred_dhan_client_id",
+        "lq_cred_dhan_access_token",
+        "lq_cred_proxy_url",
+        "paper_orders",
+        "real_orders",
+    ]
+    for k in keys_to_clear:
+        st.session_state.pop(k, None)
+
+    if os.path.exists(CREDENTIALS_FILE):
+        try:
+            os.remove(CREDENTIALS_FILE)
+        except Exception:
+            pass
+
+
+def require_user_id_password_login() -> str:
+    """
+    Blocks access until a valid User ID and Password are entered.
+    Does NOT pre-fill any existing user's credentials for new visitors.
+    """
+    if st.session_state.get("lq_authenticated") and st.session_state.get("lq_active_user"):
+        return str(st.session_state["lq_active_user"])
+
+    st.markdown("### 🔐 LEO QUANTA — User Login")
+    st.caption("Enter your User ID and Password to access your account capital and Dhan connection.")
+
+    with st.form("lq_user_login_form", clear_on_submit=False):
+        in_user = st.text_input("User ID", value="", placeholder="Enter User ID")
+        in_pass = st.text_input("Password", value="", type="password", placeholder="Enter Password")
+        login_btn = st.form_submit_button("Login", use_container_width=True)
+
+    if login_btn:
+        if verify_user_login(in_user, in_pass):
+            clean_uid = in_user.strip()
+            # Start fresh session without carrying over prior session data
+            for k in list(st.session_state.keys()):
+                if k not in ("v2_theme",):
+                    st.session_state.pop(k, None)
+
+            st.session_state["lq_authenticated"] = True
+            st.session_state["lq_active_user"] = clean_uid
+            st.session_state["auth_user"] = clean_uid
+            st.session_state["lq_dhan_proxy_url"] = _default_proxy_url()
+            apply_proxy_env(st.session_state["lq_dhan_proxy_url"])
+            st.rerun()
+        else:
+            st.error("Invalid User ID or Password.")
+
+    st.stop()
+
+
+def render_user_dhan_panel(active_user: str) -> tuple[str, str, str]:
+    """
+    After User ID + Password login, lets the logged-in user enter/update
+    only their Dhan Client ID and Access Token (plus proxy), and returns
+    (dhan_client_id, dhan_access_token, proxy_url).
+    """
+    default_proxy = str(
+        st.session_state.get("lq_dhan_proxy_url")
+        or st.secrets.get("DHAN_PROXY_URL", "")
+        or _default_proxy_url()
+    ).strip()
+    apply_proxy_env(default_proxy)
+
+    cur_client_id = str(st.session_state.get("lq_dhan_client_id", "") or "")
+    cur_token = str(st.session_state.get("lq_dhan_access_token", "") or "")
+
+    with st.expander("🔗 Dhan Connection & Credentials", expanded=not bool(cur_client_id and cur_token)):
+        with st.form(f"lq_dhan_form_{active_user}", clear_on_submit=False):
+            c_id = st.text_input("Dhan Client ID", value=cur_client_id, placeholder="Enter Dhan Client ID")
+            c_tok = st.text_input(
+                "Dhan Access Token",
+                value=cur_token,
                 type="password",
-                placeholder="Paste today's fresh DhanHQ Access Token",
+                placeholder="Enter 24-hour Dhan Access Token",
             )
-            proxy_val = st.text_input("TrueIP Proxy URL", value=current["proxy_url"])
-            submitted = st.form_submit_button("💾 Save & Apply Credentials", use_container_width=True)
+            c_pxy = st.text_input("TrueIP Proxy URL", value=default_proxy)
+            save_btn = st.form_submit_button("Save Dhan Details", use_container_width=True)
 
-        if submitted:
-            current = save_credentials_to_state_and_file(user_id_val, client_id_val, token_val, proxy_val)
-            st.success("Credentials applied for this session.")
+        if save_btn:
+            st.session_state["lq_dhan_client_id"] = c_id.strip()
+            st.session_state["lq_dhan_access_token"] = c_tok.strip()
+            st.session_state["lq_dhan_proxy_url"] = c_pxy.strip()
+            st.session_state["dhan_client_id"] = c_id.strip()
+            st.session_state["dhan_access_token"] = c_tok.strip()
+            st.session_state["token_verified"] = bool(c_id.strip() and c_tok.strip())
+            apply_proxy_env(st.session_state["lq_dhan_proxy_url"])
+            st.success("Saved for current session.")
+            st.rerun()
 
-        uploaded = st.file_uploader("Or Upload Saved Credentials JSON", type=["json"], key="lq_cred_upload")
-        if uploaded is not None:
-            try:
-                loaded_json = json.loads(uploaded.getvalue().decode("utf-8"))
-                if isinstance(loaded_json, dict):
-                    current = save_credentials_to_state_and_file(
-                        str(loaded_json.get("user_id", current["user_id"])),
-                        str(loaded_json.get("dhan_client_id", current["dhan_client_id"])),
-                        str(loaded_json.get("dhan_access_token", current["dhan_access_token"])),
-                        str(loaded_json.get("proxy_url", current["proxy_url"])),
-                    )
-                    st.success("Uploaded JSON credentials applied.")
-            except Exception as e:
-                st.error(f"Could not read JSON file: {e}")
-
-        st.download_button(
-            label="⬇️ Download Credentials Backup (JSON)",
-            data=json.dumps(current, indent=2),
-            file_name="leo_quanta_credentials.json",
-            mime="application/json",
-            use_container_width=True,
-        )
-
-    return current
+    return (
+        str(st.session_state.get("lq_dhan_client_id", "") or ""),
+        str(st.session_state.get("lq_dhan_access_token", "") or ""),
+        str(st.session_state.get("lq_dhan_proxy_url", "") or default_proxy),
+    )
