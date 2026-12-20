@@ -385,7 +385,7 @@ elif nav_page == "Account & Plan":
     st.write(f"**Dhan Client ID:** `{dhan_client_id}`")
 
 # =============================================================================
-# 6. MAIN LIVE DASHBOARD (SCANNER, CAPITAL, KPIs, RIGHT PANEL, LOGS & FOOTER)
+# 6. MAIN LIVE DASHBOARD (SCANNER, CAPITAL, KPIs, RIGHT PANEL & LOGS)
 # =============================================================================
 auto_interval = "10s" if market_open else None
 
@@ -519,7 +519,6 @@ def live_dashboard_fragment():
     pnl_border = "b-green" if net_pnl >= 0 else "b-red"
     fmt_rupee = lambda v: f"+₹{v:,.0f}" if v > 0 else (f"-₹{abs(v):,.0f}" if v < 0 else "₹0")
 
-    # 3 Capital Cards + 6 KPI Cards
     st.markdown(
         f"""
         <div class="lq-cap-grid">
@@ -566,7 +565,6 @@ def live_dashboard_fragment():
         unsafe_allow_html=True,
     )
 
-    # Central Strike Scanner + Right-Side Market / Performance / Strategy Panel
     scanner_col, right_col = st.columns([1.65, 1.0], gap="medium")
 
     with scanner_col:
@@ -648,18 +646,6 @@ def live_dashboard_fragment():
             """,
             unsafe_allow_html=True,
         )
-
-    # Bottom Wide Sunrise + Lion Silhouette Banner
-    st.markdown(
-        """
-        <div class="lq-sunrise-footer">
-            <div class="lq-sunrise-lion">🦁</div>
-            <div class="lq-sunrise-brand">LEO QUANTA ⚡</div>
-            <div class="lq-sunrise-tag">Algo Trading | Discipline | Capital Protection</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
 
 live_dashboard_fragment()
