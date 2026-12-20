@@ -11,16 +11,12 @@ import strategy as strat
 IST = timezone(timedelta(hours=5, minutes=30))
 
 st.set_page_config(
-    page_title="LEO QUANTA — Live DhanHQ Dashboard",
+    page_title="LEO QUANTA — Live DhanHQ / NSE Auto-Trading Bot",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# =============================================================================
-# SESSION DEFAULTS
-# =============================================================================
-st.session_state.setdefault("lq_theme", "Night Mode")
 st.session_state.setdefault("lq_paper_on", False)
 st.session_state.setdefault("lq_real_on", False)
 st.session_state.setdefault("lq_real_confirm", False)
@@ -49,164 +45,201 @@ def is_nse_market_open() -> bool:
     return (9 * 60 + 15) <= mins <= (15 * 60 + 30)
 
 
-def apply_theme(theme_name: str) -> None:
-    is_night = str(theme_name).strip().lower() == "night mode"
-    bg_app = "#060B16" if is_night else "#F3F6FB"
-    bg_card = "#0D1528" if is_night else "#FFFFFF"
-    bg_soft = "#111C35" if is_night else "#EBF1FC"
-    border_col = "#1D2C4A" if is_night else "#DCE5F2"
-    text_main = "#F8FAFC" if is_night else "#0F172A"
-    text_muted = "#94A3B8" if is_night else "#64748B"
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-    st.markdown(
-        f"""
-        <style>
-        div[data-testid="stToolbar"] {{ display: none !important; }}
-        div[data-testid="stDecoration"] {{ display: none !important; }}
-        div[data-testid="stStatusWidget"] {{ display: none !important; }}
-        div[data-testid="stBottom"] {{ display: none !important; }}
-        #MainMenu, footer {{ visibility: hidden; }}
+    div[data-testid="stToolbar"] { display: none !important; }
+    div[data-testid="stDecoration"] { display: none !important; }
+    div[data-testid="stStatusWidget"] { display: none !important; }
+    div[data-testid="stBottom"] { display: none !important; }
+    #MainMenu, footer { visibility: hidden; }
 
-        html, body, .stApp {{
-            background-color: {bg_app} !important;
-            color: {text_main} !important;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }}
-        .block-container {{
-            max-width: 1460px;
-            padding-top: 1rem !important;
-            padding-bottom: 2rem !important;
-        }}
-        section[data-testid="stSidebar"] {{
-            background-color: {bg_card} !important;
-            border-right: 1px solid {border_col} !important;
-        }}
-        section[data-testid="stSidebar"] label,
-        section[data-testid="stSidebar"] .stMarkdown p {{
-            color: {text_main} !important;
-        }}
+    html, body, .stApp {
+        background: radial-gradient(circle at 15% 0%, #0B162E 0%, #050913 55%, #04070F 100%) !important;
+        color: #F8FAFC !important;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .block-container {
+        max-width: 1460px;
+        padding-top: 1.05rem !important;
+        padding-bottom: 2.1rem !important;
+    }
 
-        .lq-banner {{
-            background: {bg_card};
-            border: 1px solid {border_col};
-            border-radius: 14px;
-            padding: 16px 22px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 12px;
-            margin-bottom: 14px;
-        }}
-        .lq-title {{
-            font-size: 20px;
-            font-weight: 800;
-            color: {text_main};
-            margin: 0;
-        }}
-        .lq-sub {{
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            color: #38BDF8;
-            margin-top: 4px;
-        }}
-        .lq-badges {{
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }}
-        .lq-pill {{
-            padding: 5px 12px;
-            border-radius: 999px;
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 0.05em;
-            border: 1px solid transparent;
-        }}
-        .p-paused {{ background: rgba(245, 158, 11, 0.16); color: #FBBF24; border-color: rgba(245, 158, 11, 0.45); }}
-        .p-active {{ background: rgba(16, 185, 129, 0.18); color: #34D399; border-color: rgba(16, 185, 129, 0.5); }}
-        .p-conn   {{ background: rgba(16, 185, 129, 0.15); color: #34D399; border-color: rgba(16, 185, 129, 0.4); }}
-        .p-disc   {{ background: rgba(244, 63, 94, 0.16); color: #FB7185; border-color: rgba(244, 63, 94, 0.45); }}
-        .p-closed {{ background: rgba(244, 63, 94, 0.16); color: #FB7185; border-color: rgba(244, 63, 94, 0.45); }}
-        .p-open   {{ background: rgba(16, 185, 129, 0.16); color: #34D399; border-color: rgba(16, 185, 129, 0.45); }}
-        .p-idx    {{ background: {bg_soft}; color: {text_main}; border-color: {border_col}; }}
+    /* Sidebar */
+    section[data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #091124 0%, #060C19 100%) !important;
+        border-right: 1px solid #172440 !important;
+    }
+    section[data-testid="stSidebar"] label,
+    section[data-testid="stSidebar"] .stMarkdown p,
+    section[data-testid="stSidebar"] .stCaption {
+        color: #CBD5E1 !important;
+    }
+    section[data-testid="stSidebar"] .stButton > button {
+        background: #101C36 !important;
+        color: #F8FAFC !important;
+        border: 1px solid #22355E !important;
+        border-radius: 9px !important;
+        font-weight: 600 !important;
+        transition: all 0.15s ease;
+    }
+    section[data-testid="stSidebar"] .stButton > button:hover {
+        background: #172A52 !important;
+        border-color: #38BDF8 !important;
+    }
 
-        .lq-sw-card {{
-            background: {bg_card};
-            border: 1px solid {border_col};
-            border-radius: 14px;
-            padding: 14px 18px 8px 18px;
-            margin-bottom: 14px;
-        }}
-        .lq-sw-title {{
-            font-size: 13px;
-            font-weight: 800;
-            color: {text_main};
-        }}
-        .lq-sw-hint {{
-            font-size: 12px;
-            color: {text_muted};
-            margin-left: 6px;
-        }}
+    /* Top Banner */
+    .lq-banner {
+        background: linear-gradient(180deg, #0E182F 0%, #0A1224 100%);
+        border: 1px solid #1E2E52;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 10px 28px rgba(0, 0, 0, 0.35);
+        border-radius: 14px;
+        padding: 16px 22px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 14px;
+    }
+    .lq-title {
+        font-size: 20px;
+        font-weight: 800;
+        color: #FFFFFF;
+        letter-spacing: 0.01em;
+        margin: 0;
+        line-height: 1.2;
+    }
+    .lq-sub {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        color: #38BDF8;
+        margin-top: 4px;
+    }
+    .lq-badges {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .lq-pill {
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        line-height: 1.2;
+    }
+    .p-paused { background: rgba(245, 158, 11, 0.14); color: #FBBF24; border: 1px solid rgba(245, 158, 11, 0.42); }
+    .p-active { background: rgba(16, 185, 129, 0.16); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.45); }
+    .p-conn   { background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.38); }
+    .p-disc   { background: rgba(244, 63, 94, 0.15); color: #FB7185; border: 1px solid rgba(244, 63, 94, 0.42); }
+    .p-closed { background: rgba(244, 63, 94, 0.15); color: #FB7185; border: 1px solid rgba(244, 63, 94, 0.42); }
+    .p-open   { background: rgba(16, 185, 129, 0.15); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.42); }
+    .p-idx    { background: #142240; color: #E2E8F0; border: 1px solid #2A3F6B; }
 
-        .lq-cap3 {{
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 12px;
-            margin-bottom: 12px;
-        }}
-        .lq-stats6 {{
-            display: grid;
-            grid-template-columns: repeat(6, minmax(0, 1fr));
-            gap: 12px;
-            margin-bottom: 18px;
-        }}
-        .lq-box {{
-            background: {bg_card};
-            border: 1px solid {border_col};
-            border-radius: 14px;
-            padding: 15px 18px;
-        }}
-        .lq-lbl {{
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            color: {text_muted};
-        }}
-        .lq-val {{
-            font-size: 22px;
-            font-weight: 800;
-            margin-top: 8px;
-            color: {text_main};
-        }}
-        .c-green {{ color: #10B981 !important; }}
-        .c-amber {{ color: #F59E0B !important; }}
-        .c-blue  {{ color: #38BDF8 !important; }}
-        .c-red   {{ color: #F43F5E !important; }}
-        .c-purp  {{ color: #818CF8 !important; }}
+    /* Trade Toggle Cards */
+    .lq-sw-card {
+        background: linear-gradient(180deg, #0D162B 0%, #091020 100%);
+        border: 1px solid #1C2B4D;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 6px 18px rgba(0, 0, 0, 0.25);
+        border-radius: 14px;
+        padding: 14px 18px 10px 18px;
+        margin-bottom: 14px;
+        transition: border-color 0.15s ease;
+    }
+    .lq-sw-card:hover {
+        border-color: #2B4275;
+    }
+    .lq-sw-title {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        color: #F8FAFC;
+    }
+    .lq-sw-hint {
+        font-size: 12px;
+        color: #7C8CA8;
+        margin-left: 6px;
+    }
 
-        .lq-sec-hdr {{
-            font-size: 14px;
-            font-weight: 800;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
-            color: {text_main};
-            margin: 12px 0 8px 0;
-        }}
+    /* Metric Grids */
+    .lq-cap3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+    .lq-stats6 {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 18px;
+    }
+    .lq-box {
+        background: linear-gradient(180deg, #0D162B 0%, #091020 100%);
+        border: 1px solid #1C2B4D;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 6px 18px rgba(0, 0, 0, 0.25);
+        border-radius: 14px;
+        padding: 15px 18px;
+        font-variant-numeric: tabular-nums;
+        transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .lq-box:hover {
+        border-color: #2C457A;
+        transform: translateY(-1px);
+    }
+    .lq-lbl {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: #8B9BB7;
+    }
+    .lq-val {
+        font-size: 23px;
+        font-weight: 800;
+        margin-top: 8px;
+        line-height: 1.15;
+    }
+    .c-green { color: #10B981; }
+    .c-amber { color: #F59E0B; }
+    .c-blue  { color: #38BDF8; }
+    .v-blue  { color: #38BDF8; }
+    .v-green { color: #10B981; }
+    .v-red   { color: #F43F5E; }
+    .v-amber { color: #F59E0B; }
+    .v-purp  { color: #818CF8; }
 
-        @media (max-width: 1100px) {{
-            .lq-stats6 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
-        }}
-        @media (max-width: 768px) {{
-            .lq-cap3, .lq-stats6 {{ grid-template-columns: 1fr; }}
-        }}
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    /* Section Headers & Empty Boxes */
+    .lq-sec-hdr {
+        font-size: 13.5px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #E2E8F0;
+        margin: 10px 0 10px 0;
+    }
+    div[data-testid="stAlert"] {
+        background-color: #0C1529 !important;
+        border: 1px solid #1D2D4F !important;
+        color: #CBD5E1 !important;
+        border-radius: 12px !important;
+    }
+
+    @media (max-width: 1100px) {
+        .lq-stats6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 768px) {
+        .lq-cap3, .lq-stats6 { grid-template-columns: 1fr; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 def _call_compat(fn, *args, **kwargs):
@@ -256,29 +289,34 @@ def read_funds_safe(dhan) -> tuple[float, float, float, bool]:
 
 
 # =============================================================================
-# 1. AUTHENTICATION & THEME
+# 1. AUTHENTICATION & SESSION CREDENTIALS
 # =============================================================================
 auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
 dhan_client_id = (dhan_client_id or "").strip()
 dhan_access_token = (dhan_access_token or "").strip()
 
-apply_theme(st.session_state["lq_theme"])
-
 # =============================================================================
 # 2. SIDEBAR OPTIONS
 # =============================================================================
 with st.sidebar:
-    st.markdown("### LEO QUANTA ⚡")
+    st.markdown("### LEO QUANTA")
     st.caption(f"User: **{auth_user}**  \nClient ID: `{dhan_client_id or 'Not Set'}`")
+
+    with st.expander("Dhan Connection", expanded=not bool(dhan_client_id and dhan_access_token)):
+        cid_in = st.text_input("Dhan Client ID", value=dhan_client_id, key="lq_cid_in")
+        tok_in = st.text_input("Dhan Access Token", value=dhan_access_token, type="password", key="lq_tok_in")
+        if st.button("Connect DhanHQ", use_container_width=True):
+            st.session_state["dhan_client_id"] = cid_in.strip()
+            st.session_state["dhan_access_token"] = tok_in.strip()
+            st.session_state["token_verified"] = bool(cid_in.strip() and tok_in.strip())
+            dhan_client_id = cid_in.strip()
+            dhan_access_token = tok_in.strip()
+            clear_fn = getattr(getattr(dc, "cached_intraday_candles", None), "clear", None)
+            if callable(clear_fn):
+                clear_fn()
+            st.rerun()
+
     st.divider()
-
-    st.session_state["lq_theme"] = st.radio(
-        "Theme",
-        ["Night Mode", "Day Mode"],
-        index=0 if st.session_state["lq_theme"] == "Night Mode" else 1,
-        horizontal=True,
-    )
-
     index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
     lot_size = 65 if index_choice == "NIFTY" else 20
     strike_step = 50 if index_choice == "NIFTY" else 100
@@ -319,10 +357,8 @@ with st.sidebar:
         st.session_state["lq_real_confirm"] = False
         st.rerun()
 
-apply_theme(st.session_state["lq_theme"])
-
 # =============================================================================
-# 3. HEADER & PAPER / REAL TOGGLE CARDS
+# 3. TOP HEADER & PAPER / REAL TOGGLE CARDS
 # =============================================================================
 dhan = get_dhan_safe(dhan_client_id, dhan_access_token)
 avail_bal, utilized_amt, sod_limit, dhan_connected = read_funds_safe(dhan)
@@ -400,11 +436,7 @@ def live_panel():
     df_trades = pd.DataFrame()
     fetched_count = 0
 
-    if not cur_conn:
-        st.info("DhanHQ is not connected. Verify your Client ID and active 24-hour Access Token, then click **Refresh Data**.")
-    elif scan_date.weekday() >= 5:
-        st.info(f"NSE is closed on **{scan_date.strftime('%d %b %Y, %A')}**. Select a weekday (Mon–Fri) in **Scan Date**.")
-    else:
+    if cur_conn and scan_date.weekday() < 5:
         date_str = scan_date.strftime("%Y-%m-%d")
         next_day = (scan_date + timedelta(days=1)).strftime("%Y-%m-%d")
 
@@ -527,7 +559,7 @@ def live_panel():
     win_rate = (target_hits / (target_hits + sl_hits) * 100.0) if (target_hits + sl_hits) > 0 else 0.0
 
     pnl_str = f"+₹{net_pnl:,.0f}" if net_pnl > 0 else (f"-₹{abs(net_pnl):,.0f}" if net_pnl < 0 else "₹0")
-    pnl_color = "c-green" if net_pnl >= 0 else "c-red"
+    pnl_color = "v-green" if net_pnl >= 0 else "v-red"
 
     st.markdown(
         f"""
@@ -548,19 +580,19 @@ def live_panel():
         <div class="lq-stats6">
             <div class="lq-box">
                 <div class="lq-lbl">TOTAL ENTRIES</div>
-                <div class="lq-val c-blue">{total_entries}</div>
+                <div class="lq-val v-blue">{total_entries}</div>
             </div>
             <div class="lq-box">
                 <div class="lq-lbl">TARGET HITS</div>
-                <div class="lq-val c-green">{target_hits}</div>
+                <div class="lq-val v-green">{target_hits}</div>
             </div>
             <div class="lq-box">
                 <div class="lq-lbl">STOP LOSS HITS</div>
-                <div class="lq-val c-red">{sl_hits}</div>
+                <div class="lq-val v-red">{sl_hits}</div>
             </div>
             <div class="lq-box">
                 <div class="lq-lbl">ACTIVE / OPEN</div>
-                <div class="lq-val c-amber">{active_open}</div>
+                <div class="lq-val v-amber">{active_open}</div>
             </div>
             <div class="lq-box">
                 <div class="lq-lbl">NET P&amp;L</div>
@@ -568,7 +600,7 @@ def live_panel():
             </div>
             <div class="lq-box">
                 <div class="lq-lbl">WIN RATE</div>
-                <div class="lq-val c-purp">{win_rate:.1f}%</div>
+                <div class="lq-val v-purp">{win_rate:.1f}%</div>
             </div>
         </div>
         """,
@@ -578,11 +610,10 @@ def live_panel():
     st.markdown('<div class="lq-sec-hdr">🎯 STRIKE SCANNER (REAL NSE DATA)</div>', unsafe_allow_html=True)
     if not df_sum.empty:
         st.dataframe(df_sum, use_container_width=True, hide_index=True)
-    elif cur_conn and scan_date.weekday() < 5:
-        if fetched_count > 0 and filter_only_range:
-            st.info(f"{fetched_count} {index_choice} strikes found, but none had a 9:15 price between ₹{price_min} and ₹{price_max}. Uncheck **Filter Only Price Range** to see all strikes.")
-        else:
-            st.info(f"No {index_choice} strike data returned for {scan_date.strftime('%Y-%m-%d')}. Try a recent weekday or check your Dhan token/scrip data.")
+    elif cur_conn and scan_date.weekday() < 5 and fetched_count > 0 and filter_only_range:
+        st.info("No strikes matched the selected date and filter.")
+    else:
+        st.info("No strikes to show for the selected date and filter.")
 
     st.markdown('<div class="lq-sec-hdr">📜 TRADE LOG</div>', unsafe_allow_html=True)
     if not df_trades.empty:
