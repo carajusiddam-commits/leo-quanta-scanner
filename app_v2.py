@@ -1,366 +1,199 @@
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from auth_manager import require_login_and_token
-from dhan_client import (
-    get_dhan_client,
-    load_dhan_scrip_master,
-    get_option_chain_instruments,
-    cached_prev_day_ohlc,
-    fetch_fund_limits,
-    cached_atm_strike,
-    cached_intraday_candles,
-    fetch_single_strike,
-    execute_entries_auto,
-)
-from strategy import init_strike_state, process_strike_incremental
-from ui_v2 import inject_v2_theme, render_v2_strike_table, render_v2_trade_log
 
-st.set_page_config(
-    page_title="LEO QUANTA V2 — Live DhanHQ Dashboard",
-    page_icon="⚡",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+def inject_v2_theme(theme: str = "Day Mode") -> None:
+    is_night = str(theme).strip().lower() == "night mode"
 
-if "v2_theme" not in st.session_state:
-    st.session_state["v2_theme"] = "Day Mode"
-if "v2_paper_on" not in st.session_state:
-    st.session_state["v2_paper_on"] = False
-if "v2_real_on" not in st.session_state:
-    st.session_state["v2_real_on"] = False
-
-inject_v2_theme(st.session_state["v2_theme"])
-
-# =============================================================================
-# 1. MANDATORY LOGIN / REGISTRATION & 24-HOUR DHAN TOKEN CHECK
-# =============================================================================
-auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
-
-
-def _on_v2_paper():
-    if st.session_state["v2_paper_on"]:
-        st.session_state["v2_real_on"] = False
-
-
-def _on_v2_real():
-    if st.session_state["v2_real_on"]:
-        st.session_state["v2_paper_on"] = False
-
-
-def is_nse_market_open() -> bool:
-    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
-    if now_ist.weekday() >= 5:
-        return False
-    mins = now_ist.hour * 60 + now_ist.minute
-    return (9 * 60 + 15) <= mins <= (15 * 60 + 30)
-
-
-# =============================================================================
-# 2. SIDEBAR
-# =============================================================================
-with st.sidebar:
-    st.markdown(
-        '<div class="v2-brand">'
-        '<div class="v2-brand-title">LEO QUANTA ⚡</div>'
-        '<div class="v2-brand-sub">Institutional Dashboard V2</div>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-
-    with st.expander("🎨 Dashboard Settings", expanded=True):
-        st.session_state["v2_theme"] = st.radio(
-            "Theme Mode",
-            ["Day Mode", "Night Mode"],
-            index=0 if st.session_state["v2_theme"] == "Day Mode" else 1,
-            horizontal=True,
-        )
-
-    with st.expander("👤 Account & Session", expanded=True):
-        st.success(f"Logged in as **{auth_user}**")
-        st.caption(f"Dhan ID: `{dhan_client_id}`")
-        if st.button("🔄 Refresh Live Data", use_container_width=True):
-            cached_intraday_candles.clear()
-            st.rerun()
-        if st.button("Logout", use_container_width=True):
-            st.session_state["auth_user"] = None
-            st.session_state["token_verified"] = False
-            st.rerun()
-
-    with st.expander("⚙️ Scanner & ATM Settings", expanded=True):
-        index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
-        lot_size = 65 if index_choice == "NIFTY" else 20
-        strike_step = 50 if index_choice == "NIFTY" else 100
-        scan_date = st.date_input("Scan Date", value=datetime.today().date())
-        atm_mode = st.radio("ATM Selection", ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"], index=0)
-        manual_atm = st.number_input("Manual ATM Strike", value=25800 if index_choice == "NIFTY" else 84500, step=strike_step)
-
-    with st.expander("🎯 9:15 AM Strike Price Filter", expanded=False):
-        price_min = st.number_input("Min 9:15 Price (₹)", value=100, step=10)
-        price_max = st.number_input("Max 9:15 Price (₹)", value=200, step=10)
-        filter_only_range = st.checkbox(f"Show ONLY ₹{price_min}–₹{price_max}", value=True)
-        num_otm_itm = st.slider("Strikes Each Side (ATM ± N)", 1, 10, 5)
-
-    with st.expander("📐 Leo Quanta Rules", expanded=False):
-        risk_per_trade = st.number_input("Risk Per Trade (₹)", value=2500, step=500)
-        target_amount = st.number_input("Target Profit (₹)", value=10000, step=500)
-        max_sweep_depth = st.number_input("Max Sweep Depth (pts)", value=15.0, step=1.0)
-        min_buffer = st.number_input("Min Buffer Above Pivot (pts)", value=5.0, step=0.5)
-        auto_hide_weak = st.checkbox("Auto-hide weak entries (<1%)", value=True)
-        enable_same_min_cap = st.checkbox("1 Entry Per Minute Cap", value=True)
-        enable_expiry_cutoff = st.checkbox("Expiry Day: No entries after 3:00 PM", value=True)
-
-    with st.expander("🛡️ Safety Settings", expanded=False):
-        auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
-
-inject_v2_theme(st.session_state["v2_theme"])
-
-# =============================================================================
-# 3. HEADER & BRAND PHILOSOPHY
-# =============================================================================
-market_open = is_nse_market_open()
-active_mode = "REAL" if st.session_state["v2_real_on"] else ("PAPER" if st.session_state["v2_paper_on"] else "OFF")
-bot_running = active_mode in ("PAPER", "REAL")
-
-st.markdown(
-    f"""
-    <div class="v2-header">
-        <div>
-            <p class="v2-title">LEO QUANTA ⚡</p>
-            <p class="v2-subtitle">LIVE DHANHQ / NSE AUTO-TRADING BOT</p>
-        </div>
-        <div class="v2-pills">
-            <span class="v2-pill {'green' if bot_running else 'orange'}">{'BOT RUNNING' if bot_running else 'BOT PAUSED'}</span>
-            <span class="v2-pill green">DHAN CONNECTED</span>
-            <span class="v2-pill {'green' if market_open else 'red'}">{'MARKET OPEN' if market_open else 'MARKET CLOSED'}</span>
-            <span class="v2-pill blue">{index_choice}</span>
-        </div>
-    </div>
-    <div class="v2-philosophy">
-        <span class="v2-motto">TRADE LESS • WAIT MORE • PROTECT CAPITAL.</span>
-        <span class="v2-quote">"Let the algorithm handle the execution. Let discipline protect the capital."</span>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-t_col1, t_col2 = st.columns(2)
-with t_col1:
-    st.toggle("📝 Paper Trade Mode (Safe Simulation)", key="v2_paper_on", on_change=_on_v2_paper)
-with t_col2:
-    st.toggle("💸 Real Trade Mode (DhanHQ Live Orders)", key="v2_real_on", on_change=_on_v2_real)
-
-# =============================================================================
-# 4. LIVE AUTO-REFRESH LOOP (EVERY 10s DURING MARKET HOURS ONLY)
-# =============================================================================
-auto_interval = "10s" if market_open else None
-
-
-@st.fragment(run_every=auto_interval)
-def live_v2_panel():
-    dhan = get_dhan_client(dhan_client_id, dhan_access_token)
-    avail_bal, utilized_amt, _ = fetch_fund_limits(dhan)
-    is_live_now = is_nse_market_open()
-
-    df_sum = pd.DataFrame()
-    df_trades = pd.DataFrame()
-
-    if scan_date.weekday() >= 5:
-        st.info(
-            f"NSE is CLOSED today (**{scan_date.strftime('%d %b %Y, %A')}**). "
-            "Your **real DhanHQ account capital** is shown below. Select a weekday (Mon–Fri) to view strikes and trades."
-        )
-    else:
-        date_str = scan_date.strftime("%Y-%m-%d")
-        next_day = (scan_date + timedelta(days=1)).strftime("%Y-%m-%d")
-        scrip_df = load_dhan_scrip_master()
-        opt_df, nearest_expiry, exch_seg = get_option_chain_instruments(scrip_df, index_choice, scan_date)
-        is_expiry_day = (scan_date == nearest_expiry)
-
-        if is_expiry_day and enable_expiry_cutoff:
-            st.warning(f"⚠️ **EXPIRY DAY ({nearest_expiry})** — New entries after **3:00 PM IST (15:00)** are automatically blocked.")
-
-        atm_strike = cached_atm_strike(dhan_client_id, dhan_access_token, index_choice, atm_mode, date_str, strike_step, int(manual_atm))
-        strikes = [atm_strike + i * strike_step for i in range(-num_otm_itm, num_otm_itm + 1)]
-        tasks = []
-        for s in strikes:
-            for opt_type in ["CE", "PE"]:
-                m = opt_df[(opt_df["STRIKE"] == float(s)) & (opt_df["SEM_OPTION_TYPE"] == opt_type)]
-                if not m.empty:
-                    sec_id = str(m.iloc[0]["SEM_SMST_SECURITY_ID"])
-                    tasks.append((dhan_client_id, dhan_access_token, sec_id, exch_seg, f"{index_choice} {s} {opt_type}", s, opt_type, date_str, next_day))
-
-        fetched_results = []
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            for fut in as_completed([ex.submit(fetch_single_strike, t) for t in tasks]):
-                res = fut.result()
-                if res is not None:
-                    fetched_results.append(res)
-
-        fetched_results.sort(key=lambda x: x[1])
-
-        all_trades, strike_summary = [], []
-        for sec_id, label, s, opt_type, df_intraday in fetched_results:
-            open_915 = float(df_intraday.iloc[0]["open"])
-            in_range = price_min <= open_915 <= price_max
-            if filter_only_range and not in_range:
-                continue
-
-            prev_ohlc = cached_prev_day_ohlc(dhan_client_id, dhan_access_token, sec_id, exch_seg, date_str)
-            ph, pl, pc = prev_ohlc if prev_ohlc else (float(df_intraday.iloc[0]["high"]), float(df_intraday.iloc[0]["low"]), open_915)
-            fresh_state = init_strike_state(ph, pl, pc)
-
-            trades, _ = process_strike_incremental(
-                df=df_intraday, strike_label=label, state=fresh_state,
-                lot_size=lot_size, risk_per_trade=risk_per_trade, target_amount=target_amount,
-                max_sweep_depth=max_sweep_depth, min_buffer_above_pivot=min_buffer, auto_hide_weak=auto_hide_weak,
-            )
-
-            if is_expiry_day and enable_expiry_cutoff:
-                trades = [tr for tr in trades if str(tr.get("Entry Time", "00:00")) < "15:00"]
-
-            moneyness = (s - atm_strike) if opt_type == "CE" else (atm_strike - s)
-            tag = "ATM" if s == atm_strike else (f"ITM {abs(s-atm_strike)//strike_step}" if moneyness < 0 else f"OTM {abs(s-atm_strike)//strike_step}")
-            strike_summary.append({
-                "Strike": label, "Type": opt_type, "Tag": tag, "9:15 Price (₹)": round(open_915, 2),
-                f"In ₹{price_min}-{price_max}?": "✅ YES" if in_range else "—",
-                "Entries": len(trades),
-                "Target Hit": sum(1 for tr in trades if tr["Status"] == "TARGET HIT"),
-                "SL Hit": sum(1 for tr in trades if tr["Status"] == "SL HIT"),
-                "Net P&L (₹)": sum(tr["P&L (₹)"] for tr in trades),
-            })
-            for tr in trades:
-                tr.update({"Type": opt_type, "Tag": tag, "Security ID": sec_id, "Exchange Segment": exch_seg})
-                all_trades.append(tr)
-
-        if all_trades:
-            df_trades = pd.DataFrame(all_trades).sort_values(by=["Entry Time", "Strike"]).reset_index(drop=True)
-            if enable_same_min_cap:
-                df_trades = df_trades.groupby("Entry Time", sort=False).head(1).reset_index(drop=True)
-            if active_mode in ("PAPER", "REAL"):
-                execute_entries_auto(df_trades, active_mode, dhan, date_str, auto_sl_live, is_live_now)
-
-        if strike_summary:
-            df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
-
-    paper_orders = st.session_state.get("paper_orders", [])
-    real_orders_bot = st.session_state.get("real_orders", [])
-    live_dhan_orders = []
-    if active_mode == "REAL":
-        try:
-            ob_resp = dhan.get_order_list()
-            if isinstance(ob_resp, dict) and ob_resp.get("status") == "success" and ob_resp.get("data"):
-                live_dhan_orders = ob_resp["data"]
-        except Exception:
-            live_dhan_orders = []
-
-    if active_mode == "PAPER":
-        op_label = "Orders / Positions (Paper)"
-        op_value = f"{len(paper_orders)} Orders"
-        op_icon = "📝"
-    elif active_mode == "REAL":
-        op_label = "Orders / Positions (Real)"
-        op_value = f"{len(live_dhan_orders) or len(real_orders_bot)} Orders"
-        op_icon = "💸"
-    else:
-        op_label = "Orders & Positions"
-        op_value = "0 Orders"
-        op_icon = "📋"
-
-    # =========================================================================
-    # 5. KPI CARDS (3RD CARD = ORDERS & POSITIONS)
-    # =========================================================================
-    total_entries = len(df_trades)
-    target_hits = int((df_trades["Status"] == "TARGET HIT").sum()) if not df_trades.empty else 0
-    sl_hits = int((df_trades["Status"] == "SL HIT").sum()) if not df_trades.empty else 0
-    open_trades = int((df_trades["Status"] == "OPEN AT EOD").sum()) if not df_trades.empty else 0
-    net_pnl = float(df_trades["P&L (₹)"].sum()) if not df_trades.empty else 0.0
-    win_rate = (target_hits / (target_hits + sl_hits) * 100.0) if (target_hits + sl_hits) > 0 else 0.0
-    pnl_color_cls = "c-green" if net_pnl >= 0 else "c-red"
-    pnl_accent = "accent-green" if net_pnl >= 0 else "accent-red"
-    pnl_str = f"+₹{net_pnl:,.0f}" if net_pnl > 0 else (f"-₹{abs(net_pnl):,.0f}" if net_pnl < 0 else "₹0")
+    bg_app = "#060B16" if is_night else "#F4F7FC"
+    bg_card = "#0D1528" if is_night else "#FFFFFF"
+    bg_soft = "#111C35" if is_night else "#EEF4FF"
+    border_col = "#1E2D4D" if is_night else "#DCE5F2"
+    text_main = "#F8FAFC" if is_night else "#0F172A"
+    text_muted = "#94A3B8" if is_night else "#64748B"
 
     st.markdown(
         f"""
-        <div class="v2-kpi-grid-3">
-            <div class="v2-kpi-card accent-blue">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Available Capital (Dhan)</span><span class="v2-kpi-icon">💰</span></div>
-                <div class="v2-kpi-val c-blue">₹{avail_bal:,.2f}</div>
-            </div>
-            <div class="v2-kpi-card accent-orange">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Margin Utilized</span><span class="v2-kpi-icon">📊</span></div>
-                <div class="v2-kpi-val c-orange">₹{utilized_amt:,.2f}</div>
-            </div>
-            <div class="v2-kpi-card accent-purple">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">{op_label}</span><span class="v2-kpi-icon">{op_icon}</span></div>
-                <div class="v2-kpi-val c-purple">{op_value}</div>
-            </div>
-        </div>
-        <div class="v2-kpi-grid-6">
-            <div class="v2-kpi-card accent-blue">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Total Entries</span><span class="v2-kpi-icon">⚡</span></div>
-                <div class="v2-kpi-val c-blue">{total_entries}</div>
-            </div>
-            <div class="v2-kpi-card accent-green">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Target Hits</span><span class="v2-kpi-icon">🎯</span></div>
-                <div class="v2-kpi-val c-green">{target_hits}</div>
-            </div>
-            <div class="v2-kpi-card accent-red">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Stop Loss Hits</span><span class="v2-kpi-icon">🛡️</span></div>
-                <div class="v2-kpi-val c-red">{sl_hits}</div>
-            </div>
-            <div class="v2-kpi-card accent-orange">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Active / Open</span><span class="v2-kpi-icon">⏳</span></div>
-                <div class="v2-kpi-val c-orange">{open_trades}</div>
-            </div>
-            <div class="v2-kpi-card {pnl_accent}">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Net P&amp;L</span><span class="v2-kpi-icon">📈</span></div>
-                <div class="v2-kpi-val {pnl_color_cls}">{pnl_str}</div>
-            </div>
-            <div class="v2-kpi-card accent-purple">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Win Rate</span><span class="v2-kpi-icon">🏆</span></div>
-                <div class="v2-kpi-val c-purple">{win_rate:.1f}%</div>
-            </div>
-        </div>
+        <style>
+        div[data-testid="stToolbar"] {{ display: none !important; }}
+        div[data-testid="stDecoration"] {{ display: none !important; }}
+        div[data-testid="stStatusWidget"] {{ display: none !important; }}
+        div[data-testid="stBottom"] {{ display: none !important; }}
+        #MainMenu, footer {{ visibility: hidden; }}
+
+        html, body, .stApp {{
+            background-color: {bg_app} !important;
+            color: {text_main} !important;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }}
+        .block-container {{
+            max-width: 1460px;
+            padding-top: 1rem !important;
+            padding-bottom: 2rem !important;
+        }}
+
+        .v2-brand {{
+            background: {bg_soft};
+            border: 1px solid {border_col};
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 12px;
+        }}
+        .v2-brand-title {{
+            font-size: 1.1rem;
+            font-weight: 800;
+            color: {text_main};
+        }}
+        .v2-brand-sub {{
+            font-size: 0.78rem;
+            color: {text_muted};
+            margin-top: 2px;
+        }}
+
+        .v2-header {{
+            background: {bg_card};
+            border: 1px solid {border_col};
+            border-radius: 14px;
+            padding: 16px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 10px;
+        }}
+        .v2-title {{
+            font-size: 1.35rem;
+            font-weight: 800;
+            color: {text_main};
+            margin: 0;
+        }}
+        .v2-subtitle {{
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            color: #2563EB;
+            margin: 3px 0 0 0;
+        }}
+        .v2-pills {{
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }}
+        .v2-pill {{
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            border: 1px solid transparent;
+        }}
+        .v2-pill.green {{ background: rgba(16, 185, 129, 0.15); color: #10B981; border-color: rgba(16, 185, 129, 0.35); }}
+        .v2-pill.orange {{ background: rgba(245, 158, 11, 0.15); color: #F59E0B; border-color: rgba(245, 158, 11, 0.35); }}
+        .v2-pill.red {{ background: rgba(239, 68, 68, 0.15); color: #EF4444; border-color: rgba(239, 68, 68, 0.35); }}
+        .v2-pill.blue {{ background: rgba(37, 99, 235, 0.15); color: #3B82F6; border-color: rgba(37, 99, 235, 0.35); }}
+
+        .v2-philosophy {{
+            background: {bg_soft};
+            border: 1px solid {border_col};
+            border-radius: 12px;
+            padding: 10px 16px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }}
+        .v2-motto {{
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: #2563EB;
+        }}
+        .v2-quote {{
+            font-size: 0.84rem;
+            font-style: italic;
+            color: {text_muted};
+        }}
+
+        .v2-kpi-grid-3 {{
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+            margin-bottom: 12px;
+        }}
+        .v2-kpi-grid-6 {{
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }}
+        .v2-kpi-card {{
+            background: {bg_card};
+            border: 1px solid {border_col};
+            border-radius: 14px;
+            padding: 14px 16px;
+        }}
+        .v2-kpi-top {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: {text_muted};
+        }}
+        .v2-kpi-val {{
+            font-size: 1.35rem;
+            font-weight: 800;
+            margin-top: 6px;
+            color: {text_main};
+        }}
+        .c-blue {{ color: #2563EB !important; }}
+        .c-orange {{ color: #D97706 !important; }}
+        .c-purple {{ color: #7C3AED !important; }}
+        .c-green {{ color: #16A34A !important; }}
+        .c-red {{ color: #DC2626 !important; }}
+
+        .v2-section {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 14px 0 8px 0;
+        }}
+        .v2-section-title {{
+            font-size: 1rem;
+            font-weight: 800;
+            color: {text_main};
+        }}
+        .v2-section-badge {{
+            background: {bg_soft};
+            color: #2563EB;
+            border: 1px solid {border_col};
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.7rem;
+            font-weight: 800;
+        }}
+
+        @media (max-width: 1100px) {{
+            .v2-kpi-grid-6 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+        }}
+        @media (max-width: 768px) {{
+            .v2-kpi-grid-3, .v2-kpi-grid-6 {{ grid-template-columns: 1fr; }}
+        }}
+        </style>
         """,
         unsafe_allow_html=True,
     )
 
-    # =========================================================================
-    # 6. ORDERS & POSITIONS PANEL (PAPER OR REAL BASED ON TOGGLE)
-    # =========================================================================
-    if active_mode == "PAPER":
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📝 Paper Orders &amp; Positions</span><span class="v2-section-badge">SIMULATED BUY / SELL</span></div>', unsafe_allow_html=True)
-        if paper_orders:
-            st.dataframe(pd.DataFrame(paper_orders), use_container_width=True, hide_index=True)
-        else:
-            st.info("Paper Trade Mode is ON — waiting for valid NSE scanner Buy/Sell entries.")
-    elif active_mode == "REAL":
-        st.markdown('<div class="v2-section"><span class="v2-section-title">💸 Real Orders &amp; Positions (DhanHQ)</span><span class="v2-section-badge">LIVE MONEY</span></div>', unsafe_allow_html=True)
-        t_ob, t_bot = st.tabs(["📘 Live DhanHQ Order Book", "🧾 Bot Execution Log"])
-        with t_ob:
-            if live_dhan_orders:
-                st.dataframe(pd.DataFrame(live_dhan_orders), use_container_width=True, hide_index=True)
-            else:
-                st.info("No live real-money orders found in DhanHQ Order Book for today.")
-        with t_bot:
-            if real_orders_bot:
-                st.dataframe(pd.DataFrame(real_orders_bot), use_container_width=True, hide_index=True)
-            else:
-                st.info("Real Trade Mode is ON — waiting for live NSE entries.")
 
-    # =========================================================================
-    # 7. STRIKE SCANNER & TRADE LOG
-    # =========================================================================
-    if not df_sum.empty:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">🎯 Strike Scanner (Real NSE Data)</span><span class="v2-section-badge">AUTO 10S LIVE</span></div>', unsafe_allow_html=True)
-        render_v2_strike_table(df_sum, int(price_min), int(price_max))
-
-    if not df_trades.empty:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span><span class="v2-section-badge">LEO QUANTA RULES</span></div>', unsafe_allow_html=True)
-        render_v2_trade_log(df_trades)
+def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int) -> None:
+    if df_sum is None or df_sum.empty:
+        st.info("No strikes matched the current filter.")
+        return
+    st.dataframe(df_sum, use_container_width=True, hide_index=True)
 
 
-live_v2_panel()
+def render_v2_trade_log(df_trades: pd.DataFrame) -> None:
+    if df_trades is None or df_trades.empty:
+        st.info("No trades generated for the selected date and filters.")
+        return
+    st.dataframe(df_trades, use_container_width=True, hide_index=True)
