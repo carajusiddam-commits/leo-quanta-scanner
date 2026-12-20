@@ -3,6 +3,18 @@ from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
+from credentials_manager import (
+    load_saved_credentials,
+    render_credentials_panel,
+    apply_proxy_env,
+)
+
+# =============================================================================
+# 0. LOAD SAVED CREDENTIALS & APPLY TRUEIP STATIC IP PROXY BEFORE DHAN IMPORTS
+# =============================================================================
+_boot_creds = load_saved_credentials()
+apply_proxy_env(_boot_creds.get("proxy_url", ""))
+
 from auth_manager import require_login_and_token
 from dhan_client import (
     get_dhan_client,
@@ -34,11 +46,6 @@ if "v2_real_on" not in st.session_state:
 
 inject_v2_theme(st.session_state["v2_theme"])
 
-# =============================================================================
-# 1. MANDATORY LOGIN / REGISTRATION & 24-HOUR DHAN TOKEN CHECK
-# =============================================================================
-auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
-
 
 def _on_v2_paper():
     if st.session_state["v2_paper_on"]:
@@ -58,8 +65,100 @@ def is_nse_market_open() -> bool:
     return (9 * 60 + 15) <= mins <= (15 * 60 + 30)
 
 
+def apply_leo_trailing_ladder(
+    trades_df: pd.DataFrame,
+    candles_by_strike: dict,
+    t1_trig: float,
+    t1_sl: float,
+    t2_trig: float,
+    t2_sl: float,
+    t2_tgt: float,
+    t3_trig: float,
+    t3_sl: float,
+    t3_tgt: float,
+) -> pd.DataFrame:
+    if trades_df.empty:
+        return trades_df
+
+    out_df = trades_df.copy()
+
+    for idx, row in out_df.iterrows():
+        strike_label = str(row["Strike"])
+        df_c = candles_by_strike.get(strike_label)
+        qty = int(row.get("Qty", 0) or 0)
+        entry_px = float(row.get("Entry", 0.0) or 0.0)
+        entry_time = str(row.get("Entry Time", "00:00"))
+        orig_sl = float(row.get("SL", 0.0) or 0.0)
+        orig_tgt = float(row.get("Target", 0.0) or 0.0)
+        orig_status = str(row.get("Status", ""))
+        orig_pnl = float(row.get("P&L (₹)", 0.0) or 0.0)
+
+        if df_c is None or df_c.empty or qty <= 0 or entry_px <= 0:
+            continue
+
+        sub_df = df_c[df_c["timestamp"] >= entry_time].copy()
+        if sub_df.empty:
+            continue
+
+        active_sl = orig_sl
+        active_tgt = orig_tgt
+        stage = 0
+        peak_profit = 0.0
+        final_status = orig_status
+        final_pnl = orig_pnl
+        final_exit_time = str(row.get("Exit Time", ""))
+
+        for _, c_bar in sub_df.iterrows():
+            c_high = float(c_bar["high"])
+            c_low = float(c_bar["low"])
+            c_time = str(c_bar["timestamp"])
+
+            bar_peak_profit = (c_high - entry_px) * qty
+            if bar_peak_profit > peak_profit:
+                peak_profit = bar_peak_profit
+
+            if stage < 1 and peak_profit >= t1_trig:
+                stage = 1
+                active_sl = max(active_sl, round(entry_px + (t1_sl / qty), 2))
+
+            if stage < 2 and peak_profit >= t2_trig:
+                stage = 2
+                active_sl = max(active_sl, round(entry_px + (t2_sl / qty), 2))
+                active_tgt = max(active_tgt, round(entry_px + (t2_tgt / qty), 2))
+
+            if stage < 3 and peak_profit >= t3_trig:
+                stage = 3
+                active_sl = max(active_sl, round(entry_px + (t3_sl / qty), 2))
+                active_tgt = max(active_tgt, round(entry_px + (t3_tgt / qty), 2))
+
+            if c_high >= active_tgt:
+                final_status = "TARGET HIT"
+                final_pnl = round((active_tgt - entry_px) * qty, 0)
+                final_exit_time = c_time
+                break
+
+            if c_low <= active_sl:
+                if stage >= 1:
+                    final_status = "TRAILING SL HIT"
+                    final_pnl = round((active_sl - entry_px) * qty, 0)
+                else:
+                    final_status = "SL HIT"
+                    final_pnl = round((active_sl - entry_px) * qty, 0)
+                final_exit_time = c_time
+                break
+
+        out_df.at[idx, "SL"] = active_sl
+        out_df.at[idx, "Target"] = active_tgt
+        out_df.at[idx, "Status"] = final_status
+        out_df.at[idx, "P&L (₹)"] = final_pnl
+        if final_exit_time:
+            out_df.at[idx, "Exit Time"] = final_exit_time
+
+    return out_df
+
+
 # =============================================================================
-# 2. SIDEBAR
+# 1. SIDEBAR (DAILY CREDENTIALS BOX FIRST — NO GITHUB EDITS NEEDED)
 # =============================================================================
 with st.sidebar:
     st.markdown(
@@ -70,6 +169,8 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
+    creds = render_credentials_panel(expanded_default=not bool(_boot_creds.get("dhan_access_token")))
+
     with st.expander("🎨 Dashboard Settings", expanded=True):
         st.session_state["v2_theme"] = st.radio(
             "Theme Mode",
@@ -77,17 +178,6 @@ with st.sidebar:
             index=0 if st.session_state["v2_theme"] == "Day Mode" else 1,
             horizontal=True,
         )
-
-    with st.expander("👤 Account & Session", expanded=True):
-        st.success(f"Logged in as **{auth_user}**")
-        st.caption(f"Dhan ID: `{dhan_client_id}`")
-        if st.button("🔄 Refresh Live Data", use_container_width=True):
-            cached_intraday_candles.clear()
-            st.rerun()
-        if st.button("Logout", use_container_width=True):
-            st.session_state["auth_user"] = None
-            st.session_state["token_verified"] = False
-            st.rerun()
 
     with st.expander("⚙️ Scanner & ATM Settings", expanded=True):
         index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
@@ -112,8 +202,43 @@ with st.sidebar:
         enable_same_min_cap = st.checkbox("1 Entry Per Minute Cap", value=True)
         enable_expiry_cutoff = st.checkbox("Expiry Day: No entries after 3:00 PM", value=True)
 
+    with st.expander("📈 Dynamic Trailing SL & Target", expanded=False):
+        enable_trailing_ladder = st.checkbox("Enable Trailing Profit Ladder", value=True)
+        t1_trig = st.number_input("Stage 1 Profit Trigger (₹)", value=7500.0, step=500.0)
+        t1_sl = st.number_input("Stage 1 Lock SL Profit (₹)", value=3000.0, step=500.0)
+        t2_trig = st.number_input("Stage 2 Profit Trigger (₹)", value=9500.0, step=500.0)
+        t2_sl = st.number_input("Stage 2 Lock SL Profit (₹)", value=7500.0, step=500.0)
+        t2_tgt = st.number_input("Stage 2 New Target (₹)", value=12000.0, step=500.0)
+        t3_trig = st.number_input("Stage 3 Profit Trigger (₹)", value=11500.0, step=500.0)
+        t3_sl = st.number_input("Stage 3 Lock SL Profit (₹)", value=10000.0, step=500.0)
+        t3_tgt = st.number_input("Stage 3 New Target (₹)", value=15000.0, step=500.0)
+
     with st.expander("🛡️ Safety Settings", expanded=False):
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
+
+# =============================================================================
+# 2. USE DASHBOARD CREDENTIALS (OR FALLBACK TO AUTH_MANAGER LOGIN)
+# =============================================================================
+if creds.get("dhan_client_id") and creds.get("dhan_access_token"):
+    auth_user = creds.get("user_id") or st.session_state.get("auth_user") or "Trader"
+    dhan_client_id = creds["dhan_client_id"]
+    dhan_access_token = creds["dhan_access_token"]
+else:
+    auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
+
+with st.sidebar:
+    with st.expander("👤 Account & Session", expanded=True):
+        st.success(f"Logged in as **{auth_user}**")
+        st.caption(f"Dhan ID: `{dhan_client_id}`")
+        if creds.get("proxy_url"):
+            st.caption("🌐 Static IP Proxy: Active")
+        if st.button("🔄 Refresh Live Data", use_container_width=True):
+            cached_intraday_candles.clear()
+            st.rerun()
+        if st.button("Logout", use_container_width=True):
+            for k in ("auth_user", "token_verified", "lq_cred_dhan_access_token"):
+                st.session_state.pop(k, None)
+            st.rerun()
 
 inject_v2_theme(st.session_state["v2_theme"])
 
@@ -200,9 +325,11 @@ def live_v2_panel():
                     fetched_results.append(res)
 
         fetched_results.sort(key=lambda x: x[1])
+        candles_by_strike = {}
 
         all_trades, strike_summary = [], []
         for sec_id, label, s, opt_type, df_intraday in fetched_results:
+            candles_by_strike[label] = df_intraday
             open_915 = float(df_intraday.iloc[0]["open"])
             in_range = price_min <= open_915 <= price_max
             if filter_only_range and not in_range:
@@ -228,7 +355,7 @@ def live_v2_panel():
                 f"In ₹{price_min}-{price_max}?": "✅ YES" if in_range else "—",
                 "Entries": len(trades),
                 "Target Hit": sum(1 for tr in trades if tr["Status"] == "TARGET HIT"),
-                "SL Hit": sum(1 for tr in trades if tr["Status"] == "SL HIT"),
+                "SL Hit": sum(1 for tr in trades if "SL HIT" in str(tr["Status"])),
                 "Net P&L (₹)": sum(tr["P&L (₹)"] for tr in trades),
             })
             for tr in trades:
@@ -239,6 +366,21 @@ def live_v2_panel():
             df_trades = pd.DataFrame(all_trades).sort_values(by=["Entry Time", "Strike"]).reset_index(drop=True)
             if enable_same_min_cap:
                 df_trades = df_trades.groupby("Entry Time", sort=False).head(1).reset_index(drop=True)
+
+            if enable_trailing_ladder:
+                df_trades = apply_leo_trailing_ladder(
+                    df_trades,
+                    candles_by_strike,
+                    float(t1_trig),
+                    float(t1_sl),
+                    float(t2_trig),
+                    float(t2_sl),
+                    float(t2_tgt),
+                    float(t3_trig),
+                    float(t3_sl),
+                    float(t3_tgt),
+                )
+
             if active_mode in ("PAPER", "REAL"):
                 execute_entries_auto(df_trades, active_mode, dhan, date_str, auto_sl_live, is_live_now)
 
@@ -274,7 +416,7 @@ def live_v2_panel():
     # =========================================================================
     total_entries = len(df_trades)
     target_hits = int((df_trades["Status"] == "TARGET HIT").sum()) if not df_trades.empty else 0
-    sl_hits = int((df_trades["Status"] == "SL HIT").sum()) if not df_trades.empty else 0
+    sl_hits = int(df_trades["Status"].astype(str).str.contains("SL HIT").sum()) if not df_trades.empty else 0
     open_trades = int((df_trades["Status"] == "OPEN AT EOD").sum()) if not df_trades.empty else 0
     net_pnl = float(df_trades["P&L (₹)"].sum()) if not df_trades.empty else 0.0
     win_rate = (target_hits / (target_hits + sl_hits) * 100.0) if (target_hits + sl_hits) > 0 else 0.0
@@ -359,7 +501,7 @@ def live_v2_panel():
         render_v2_strike_table(df_sum, int(price_min), int(price_max))
 
     if not df_trades.empty:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span><span class="v2-section-badge">LEO QUANTA RULES</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span><span class="v2-section-badge">TRAILING LADDER ON</span></div>', unsafe_allow_html=True)
         render_v2_trade_log(df_trades)
 
 
