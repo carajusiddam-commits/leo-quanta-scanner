@@ -7,36 +7,20 @@ def inject_v2_theme() -> None:
     st.markdown(
         """
         <style>
-        :root {
-            --lq-navy: #071B49;
-            --lq-royal: #175CFF;
-            --lq-sky: #EAF3FF;
-            --lq-white: #FFFFFF;
-            --lq-bg: #F4F7FC;
-            --lq-green: #0CA66A;
-            --lq-red: #E53945;
-            --lq-orange: #F59E0B;
-            --lq-purple: #7545E8;
-            --lq-text: #0B1936;
-            --lq-muted: #5A6B8C;
-            --lq-border: #DCE5F2;
-        }
-
         .stApp {
-            background-color: var(--lq-bg) !important;
-            color: var(--lq-text) !important;
+            background-color: #F4F7FC !important;
+            color: #071B49 !important;
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         }
-
         .block-container {
-            max-width: 1440px;
-            padding-top: 1.15rem;
-            padding-bottom: 2.2rem;
+            max-width: 1460px;
+            padding-top: 1rem;
+            padding-bottom: 1.8rem;
         }
 
-        /* Sidebar Deep Navy Terminal */
+        /* Fixed Dark Navy Sidebar */
         section[data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #071B49 0%, #0A2563 55%, #051333 100%) !important;
+            background: linear-gradient(180deg, #071B49 0%, #09225C 60%, #051230 100%) !important;
             border-right: 1px solid rgba(255, 255, 255, 0.12);
         }
         section[data-testid="stSidebar"] label,
@@ -50,295 +34,307 @@ def inject_v2_theme() -> None:
         section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label {
             background: rgba(255, 255, 255, 0.04);
             border: 1px solid transparent;
-            border-radius: 10px;
-            padding: 7px 11px;
-            transition: all 0.15s ease;
+            border-radius: 9px;
+            padding: 6px 10px;
+            font-size: 13px;
         }
         section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label:hover {
-            background: rgba(23, 92, 255, 0.28);
-            border-color: rgba(234, 243, 255, 0.28);
+            background: rgba(23, 92, 255, 0.30);
+            border-color: rgba(234, 243, 255, 0.30);
         }
         section[data-testid="stSidebar"] .stButton > button {
-            background: linear-gradient(135deg, rgba(23, 92, 255, 0.28), rgba(23, 92, 255, 0.14)) !important;
+            background: linear-gradient(135deg, #175CFF 0%, #7545E8 100%) !important;
             color: #FFFFFF !important;
-            border: 1px solid rgba(255, 255, 255, 0.22) !important;
-            border-radius: 10px !important;
+            border: none !important;
+            border-radius: 9px !important;
             font-weight: 600 !important;
-        }
-        section[data-testid="stSidebar"] .stButton > button:hover {
-            background: #175CFF !important;
-            border-color: #EAF3FF !important;
         }
 
         .lq-sb-brand {
             display: flex;
             align-items: center;
-            gap: 12px;
-            padding: 14px;
-            border-radius: 14px;
-            background: linear-gradient(135deg, rgba(23, 92, 255, 0.35), rgba(117, 69, 232, 0.22));
+            gap: 11px;
+            padding: 13px;
+            border-radius: 13px;
+            background: linear-gradient(135deg, rgba(23, 92, 255, 0.35), rgba(117, 69, 232, 0.25));
             border: 1px solid rgba(255, 255, 255, 0.16);
-            margin-bottom: 14px;
+            margin-bottom: 12px;
         }
-        .lq-sb-logo {
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, #175CFF 0%, #7545E8 100%);
+        .lq-sb-lion {
+            width: 42px;
+            height: 42px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, #175CFF, #7545E8);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 23px;
-            box-shadow: 0 6px 16px rgba(23, 92, 255, 0.38);
+            font-size: 22px;
             flex-shrink: 0;
         }
-        .lq-sb-name {
-            font-size: 16px;
+        .lq-sb-title {
+            font-size: 15.5px;
             font-weight: 800;
-            letter-spacing: 0.03em;
             color: #FFFFFF;
             line-height: 1.15;
         }
-        .lq-sb-tag {
-            font-size: 10px;
+        .lq-sb-sub {
+            font-size: 9.5px;
             font-weight: 700;
             letter-spacing: 0.08em;
-            color: #9EC0FF;
-            margin-top: 3px;
+            color: #EAF3FF;
+            margin-top: 2px;
         }
-        .lq-sb-footer {
-            margin-top: 16px;
-            padding: 12px 14px;
+        .lq-sb-profile {
+            margin-top: 14px;
+            padding: 12px;
             border-radius: 12px;
             background: rgba(255, 255, 255, 0.06);
             border: 1px solid rgba(255, 255, 255, 0.14);
         }
-        .lq-sb-user {
-            font-size: 13.5px;
+        .lq-sb-u {
+            font-size: 13px;
             font-weight: 700;
             color: #FFFFFF;
         }
-        .lq-sb-meta {
+        .lq-sb-m {
             font-size: 11px;
-            color: #B8C7E6;
+            color: #C7D7F5;
             margin-top: 2px;
         }
 
         /* Top Header */
-        .lq-top-header {
+        .lq-header {
             background: #FFFFFF;
-            border: 1px solid var(--lq-border);
-            border-radius: 16px;
-            padding: 16px 22px;
-            box-shadow: 0 8px 24px rgba(7, 27, 73, 0.05);
+            border: 1px solid #DCE5F2;
+            border-radius: 15px;
+            padding: 14px 20px;
+            box-shadow: 0 6px 20px rgba(7, 27, 73, 0.05);
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
             gap: 12px;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
         }
-        .lq-main-title {
-            font-size: 24px;
+        .lq-h-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .lq-h-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: #EAF3FF;
+            color: #175CFF;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
             font-weight: 800;
-            color: var(--lq-navy);
-            margin: 0;
-            line-height: 1.2;
         }
-        .lq-sub-title {
-            font-size: 11.5px;
+        .lq-h-title {
+            font-size: 21px;
+            font-weight: 800;
+            color: #071B49;
+            margin: 0;
+            line-height: 1.15;
+        }
+        .lq-h-sub {
+            font-size: 11px;
             font-weight: 700;
             letter-spacing: 0.07em;
-            color: var(--lq-royal);
-            margin: 3px 0 0 0;
+            color: #175CFF;
+            margin: 2px 0 0 0;
         }
-        .lq-badge-row {
+        .lq-pills {
             display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
             align-items: center;
+            flex-wrap: wrap;
+            gap: 7px;
         }
-        .lq-badge {
-            padding: 6px 12px;
+        .lq-pill {
+            padding: 5px 11px;
             border-radius: 999px;
             font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.04em;
             border: 1px solid transparent;
         }
-        .lq-b-green { background: #E6F8F0; color: #0CA66A; border-color: #A7E7CB; }
-        .lq-b-red { background: #FDECEC; color: #E53945; border-color: #F8B8BD; }
-        .lq-b-orange { background: #FEF4E3; color: #D97706; border-color: #FCD68A; }
-        .lq-b-blue { background: #EAF3FF; color: #175CFF; border-color: #B8D4FF; }
-        .lq-b-navy { background: #071B49; color: #FFFFFF; border-color: #071B49; }
+        .p-green { background: #E6F8F0; color: #0CA66A; border-color: #A8E6CB; }
+        .p-red { background: #FDECEC; color: #E53945; border-color: #F7B7BD; }
+        .p-orange { background: #FEF4E3; color: #F59E0B; border-color: #FCD588; }
+        .p-blue { background: #EAF3FF; color: #175CFF; border-color: #B8D4FF; }
 
         /* Discipline Banner */
-        .lq-banner {
-            background: linear-gradient(100deg, #071B49 0%, #175CFF 72%, #2B6EFF 100%);
-            border-radius: 14px;
-            padding: 13px 20px;
+        .lq-disc-banner {
+            background: linear-gradient(95deg, #071B49 0%, #175CFF 58%, #7545E8 100%);
+            border-radius: 13px;
+            padding: 11px 18px;
             color: #FFFFFF;
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
-            gap: 10px;
-            margin-bottom: 14px;
-            box-shadow: 0 10px 22px rgba(23, 92, 255, 0.16);
+            gap: 8px;
+            margin-bottom: 12px;
+            box-shadow: 0 8px 20px rgba(23, 92, 255, 0.15);
         }
-        .lq-banner-title {
-            font-size: 12.5px;
+        .lq-disc-bold {
+            font-size: 12px;
             font-weight: 800;
             letter-spacing: 0.08em;
             color: #EAF3FF;
         }
-        .lq-banner-quote {
-            font-size: 12.5px;
+        .lq-disc-sub {
+            font-size: 12px;
             font-style: italic;
             color: #FFFFFF;
-            opacity: 0.95;
         }
 
-        /* Mode Control Panel */
-        .lq-mode-panel {
+        /* Mode Bar */
+        .lq-mode-box {
             background: #FFFFFF;
-            border: 1px solid var(--lq-border);
-            border-radius: 14px;
-            padding: 12px 18px;
-            box-shadow: 0 6px 18px rgba(7, 27, 73, 0.04);
-            margin-bottom: 14px;
-        }
-        .lq-mode-label {
-            font-size: 11px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            color: var(--lq-muted);
-            margin-bottom: 6px;
+            border: 1px solid #DCE5F2;
+            border-radius: 13px;
+            padding: 10px 16px;
+            box-shadow: 0 4px 14px rgba(7, 27, 73, 0.04);
+            margin-bottom: 12px;
         }
 
-        /* 3 Capital Summary Cards */
-        .lq-cap-grid {
+        /* 3 Capital Cards */
+        .lq-cap-row {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 14px;
-            margin-bottom: 14px;
+            gap: 12px;
+            margin-bottom: 12px;
         }
-        .lq-cap-card {
-            border-radius: 16px;
-            padding: 18px 20px;
+        .lq-cap-box {
+            border-radius: 14px;
+            padding: 15px 18px;
             color: #FFFFFF;
-            box-shadow: 0 10px 24px rgba(7, 27, 73, 0.1);
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            min-height: 112px;
+            box-shadow: 0 8px 20px rgba(7, 27, 73, 0.10);
         }
-        .lq-cap-blue {
-            background: linear-gradient(135deg, #071B49 0%, #175CFF 100%);
-        }
-        .lq-cap-purple {
-            background: linear-gradient(135deg, #4C1D95 0%, #7545E8 100%);
-        }
-        .lq-cap-orange {
-            background: linear-gradient(135deg, #B45309 0%, #F59E0B 100%);
-        }
-        .lq-cap-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 11.5px;
+        .lq-cap-1 { background: linear-gradient(135deg, #071B49 0%, #175CFF 100%); }
+        .lq-cap-2 { background: linear-gradient(135deg, #4318A8 0%, #7545E8 100%); }
+        .lq-cap-3 { background: linear-gradient(135deg, #B45309 0%, #F59E0B 100%); }
+        .lq-cap-lbl {
+            font-size: 11px;
             font-weight: 700;
             letter-spacing: 0.06em;
             text-transform: uppercase;
             opacity: 0.92;
         }
-        .lq-cap-val {
-            font-size: 25px;
+        .lq-cap-num {
+            font-size: 23px;
             font-weight: 800;
-            margin-top: 8px;
-            letter-spacing: -0.01em;
+            margin-top: 6px;
         }
 
-        /* 6 Performance KPI Cards */
-        .lq-perf-grid {
+        /* 6 KPI Cards */
+        .lq-kpi-row {
             display: grid;
             grid-template-columns: repeat(6, minmax(0, 1fr));
-            gap: 12px;
-            margin-bottom: 16px;
-        }
-        .lq-perf-card {
-            background: #FFFFFF;
-            border: 1px solid var(--lq-border);
-            border-radius: 14px;
-            padding: 14px 15px;
-            box-shadow: 0 6px 16px rgba(7, 27, 73, 0.04);
-        }
-        .lq-p-blue { border-top: 4px solid #175CFF; }
-        .lq-p-green { border-top: 4px solid #0CA66A; }
-        .lq-p-red { border-top: 4px solid #E53945; }
-        .lq-p-orange { border-top: 4px solid #F59E0B; }
-        .lq-p-purple { border-top: 4px solid #7545E8; }
-
-        .lq-perf-title {
-            font-size: 10.5px;
-            font-weight: 700;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
-            color: var(--lq-muted);
-            margin-bottom: 6px;
-        }
-        .lq-perf-val {
-            font-size: 20px;
-            font-weight: 800;
-        }
-        .lq-c-blue { color: #175CFF; }
-        .lq-c-green { color: #0CA66A; }
-        .lq-c-red { color: #E53945; }
-        .lq-c-orange { color: #D97706; }
-        .lq-c-purple { color: #7545E8; }
-
-        /* Surface Cards & Section Headers */
-        .lq-card {
-            background: #FFFFFF;
-            border: 1px solid var(--lq-border);
-            border-radius: 16px;
-            padding: 18px 20px;
-            box-shadow: 0 8px 22px rgba(7, 27, 73, 0.04);
+            gap: 10px;
             margin-bottom: 14px;
         }
-        .lq-sec-head {
+        .lq-kpi-box {
+            background: #FFFFFF;
+            border: 1px solid #DCE5F2;
+            border-radius: 12px;
+            padding: 12px 14px;
+            box-shadow: 0 4px 14px rgba(7, 27, 73, 0.04);
+        }
+        .k-blue { border-top: 3px solid #175CFF; }
+        .k-green { border-top: 3px solid #0CA66A; }
+        .k-red { border-top: 3px solid #E53945; }
+        .k-orange { border-top: 3px solid #F59E0B; }
+        .k-purple { border-top: 3px solid #7545E8; }
+
+        .lq-kpi-lbl {
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #5A6B8C;
+            margin-bottom: 4px;
+        }
+        .lq-kpi-num {
+            font-size: 19px;
+            font-weight: 800;
+        }
+        .c-blue { color: #175CFF; }
+        .c-green { color: #0CA66A; }
+        .c-red { color: #E53945; }
+        .c-orange { color: #F59E0B; }
+        .c-purple { color: #7545E8; }
+
+        /* Surface Cards */
+        .lq-panel {
+            background: #FFFFFF;
+            border: 1px solid #DCE5F2;
+            border-radius: 14px;
+            padding: 15px 18px;
+            box-shadow: 0 6px 18px rgba(7, 27, 73, 0.04);
+            margin-bottom: 12px;
+        }
+        .lq-panel-head {
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
             gap: 8px;
-            margin: 16px 0 10px 0;
+            margin-bottom: 10px;
         }
-        .lq-sec-title {
-            font-size: 15.5px;
+        .lq-panel-title {
+            font-size: 14.5px;
             font-weight: 800;
-            color: var(--lq-navy);
+            color: #071B49;
             margin: 0;
         }
-        .lq-kv-row {
+        .lq-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 7px 0;
-            border-bottom: 1px solid #EEF2F9;
-            font-size: 13px;
+            padding: 6px 0;
+            border-bottom: 1px solid #EDF2FA;
+            font-size: 12.5px;
         }
-        .lq-kv-row:last-child { border-bottom: none; }
-        .lq-kv-k { color: var(--lq-muted); font-weight: 600; }
-        .lq-kv-v { color: var(--lq-navy); font-weight: 700; }
+        .lq-row:last-child { border-bottom: none; }
+        .lq-rk { color: #5A6B8C; font-weight: 600; }
+        .lq-rv { color: #071B49; font-weight: 700; }
+
+        /* Bottom Branding Banner */
+        .lq-bottom-banner {
+            margin-top: 14px;
+            border-radius: 15px;
+            padding: 18px 24px;
+            background: linear-gradient(110deg, #071B49 0%, #175CFF 55%, #F59E0B 135%);
+            color: #FFFFFF;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            box-shadow: 0 10px 24px rgba(7, 27, 73, 0.14);
+        }
+        .lq-bot-brand {
+            font-size: 17px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+        }
+        .lq-bot-pillars {
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            color: #EAF3FF;
+        }
 
         @media (max-width: 1150px) {
-            .lq-perf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .lq-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         }
         @media (max-width: 768px) {
-            .lq-cap-grid { grid-template-columns: 1fr; }
-            .lq-perf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .lq-cap-row { grid-template-columns: 1fr; }
+            .lq-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         </style>
         """,
@@ -346,44 +342,42 @@ def inject_v2_theme() -> None:
     )
 
 
-def render_market_overview_card(index_name: str, spot_info: dict) -> None:
+def render_nifty_market_card(spot_info: dict) -> None:
     st.markdown(
-        f"""
-        <div class="lq-sec-head" style="margin-top:0;">
-            <p class="lq-sec-title">📈 {index_name} Market Overview</p>
-            <span class="lq-badge lq-b-blue">LIVE DHAN INTRADAY</span>
-        </div>
+        """
+        <div class="lq-panel">
+            <div class="lq-panel-head">
+                <p class="lq-panel-title">📈 NIFTY 50 Market</p>
+                <span class="lq-pill p-blue">LIVE NSE</span>
+            </div>
         """,
         unsafe_allow_html=True,
     )
 
     ltp = spot_info.get("ltp")
     if ltp is None:
-        st.info(f"Live intraday market candles for {index_name} are not available for the selected date.")
+        st.info("Live NIFTY 50 data is unavailable for the selected date.")
+        st.markdown("</div>", unsafe_allow_html=True)
         return
 
     chg = spot_info.get("chg", 0.0) or 0.0
     pct = spot_info.get("pct", 0.0) or 0.0
     high = spot_info.get("high")
     low = spot_info.get("low")
-    prev_close = spot_info.get("prev_close")
     df = spot_info.get("df")
+    sign = "+" if chg > 0 else ""
 
-    is_up = chg >= 0
-    chg_color = "#0CA66A" if is_up else "#E53945"
-    chg_sign = "+" if chg > 0 else ""
-
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric(f"{index_name} LTP", f"{ltp:,.2f}", f"{chg_sign}{chg:,.2f} ({chg_sign}{pct:.2f}%)")
-    m2.metric("Day High", f"{high:,.2f}" if high is not None else "—")
-    m3.metric("Day Low", f"{low:,.2f}" if low is not None else "—")
-    m4.metric("Prev Close", f"{prev_close:,.2f}" if prev_close is not None else "—")
+    m1, m2, m3 = st.columns(3)
+    m1.metric("NIFTY 50", f"{ltp:,.2f}", f"{sign}{chg:,.2f} ({sign}{pct:.2f}%)")
+    m2.metric("Intraday High", f"{high:,.2f}" if high is not None else "—")
+    m3.metric("Intraday Low", f"{low:,.2f}" if low is not None else "—")
 
     if df is not None and not df.empty and "close" in df.columns:
         x_vals = df["timestamp"] if "timestamp" in df.columns else df.index
         y_vals = df["close"].astype(float)
-        line_color = "#0CA66A" if float(y_vals.iloc[-1]) >= float(y_vals.iloc[0]) else "#E53945"
-        fill_rgba = "rgba(12, 166, 106, 0.12)" if line_color == "#0CA66A" else "rgba(229, 57, 69, 0.12)"
+        is_pos = float(y_vals.iloc[-1]) >= float(y_vals.iloc[0])
+        line_col = "#0CA66A" if is_pos else "#E53945"
+        fill_col = "rgba(12, 166, 106, 0.12)" if is_pos else "rgba(229, 57, 69, 0.12)"
 
         fig = go.Figure()
         fig.add_trace(
@@ -391,35 +385,25 @@ def render_market_overview_card(index_name: str, spot_info: dict) -> None:
                 x=x_vals,
                 y=y_vals,
                 mode="lines",
-                name=index_name,
-                line=dict(color=line_color, width=2.4),
+                line=dict(color=line_col, width=2.2),
                 fill="tozeroy",
-                fillcolor=fill_rgba,
-                hovertemplate="Time: %{x}<br>Price: %{y:,.2f}<extra></extra>",
+                fillcolor=fill_col,
+                hovertemplate="Time: %{x}<br>NIFTY: %{y:,.2f}<extra></extra>",
             )
         )
         fig.update_layout(
-            height=245,
-            margin=dict(l=8, r=12, t=10, b=8),
+            height=175,
+            margin=dict(l=4, r=8, t=6, b=4),
             paper_bgcolor="#FFFFFF",
-            plot_bgcolor="#F9FBFF",
+            plot_bgcolor="#F8FAFF",
             hovermode="x unified",
-            xaxis=dict(
-                title="Time (IST)",
-                showgrid=True,
-                gridcolor="#EDF2FA",
-                tickfont=dict(size=10.5, color="#5A6B8C"),
-            ),
-            yaxis=dict(
-                title="Index Level",
-                showgrid=True,
-                gridcolor="#EDF2FA",
-                tickformat=",.0f",
-                tickfont=dict(size=10.5, color="#5A6B8C"),
-            ),
+            xaxis=dict(showgrid=True, gridcolor="#EDF2FA", tickfont=dict(size=10)),
+            yaxis=dict(showgrid=True, gridcolor="#EDF2FA", tickformat=",.0f", tickfont=dict(size=10)),
             showlegend=False,
         )
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int) -> None:
@@ -427,20 +411,19 @@ def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int)
         st.info("No strikes matched the current filter.")
         return
 
-    def _style_type(val):
+    def _opt_type_style(val):
         if val == "CE":
             return "color: #175CFF; font-weight: 700; background-color: #EAF3FF;"
         if val == "PE":
             return "color: #7545E8; font-weight: 700; background-color: #F3EEFF;"
         return ""
 
-    def _style_range(val):
-        s = str(val)
-        if "IN RANGE" in s or "✅" in s:
+    def _range_style(val):
+        if "IN RANGE" in str(val):
             return "color: #0CA66A; font-weight: 700;"
         return "color: #5A6B8C;"
 
-    def _style_pnl(val):
+    def _pnl_style(val):
         try:
             v = float(val)
             if v > 0:
@@ -453,11 +436,11 @@ def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int)
 
     styled = df_sum.style
     if "Option Type" in df_sum.columns:
-        styled = styled.map(_style_type, subset=["Option Type"])
+        styled = styled.map(_opt_type_style, subset=["Option Type"])
     if "Premium Filter" in df_sum.columns:
-        styled = styled.map(_style_range, subset=["Premium Filter"])
+        styled = styled.map(_range_style, subset=["Premium Filter"])
     if "Net P&L" in df_sum.columns:
-        styled = styled.map(_style_pnl, subset=["Net P&L"])
+        styled = styled.map(_pnl_style, subset=["Net P&L"])
 
     st.dataframe(styled, use_container_width=True, hide_index=True)
 
@@ -467,7 +450,7 @@ def render_v2_trade_log(df_trades: pd.DataFrame) -> None:
         st.info("No trades generated for the selected date and filters.")
         return
 
-    def _style_pnl(val):
+    def _pnl_style(val):
         try:
             v = float(val)
             if v > 0:
@@ -478,7 +461,7 @@ def render_v2_trade_log(df_trades: pd.DataFrame) -> None:
             pass
         return ""
 
-    def _style_status(val):
+    def _status_style(val):
         s = str(val)
         if "TARGET" in s:
             return "color: #0CA66A; font-weight: 700;"
@@ -488,8 +471,20 @@ def render_v2_trade_log(df_trades: pd.DataFrame) -> None:
 
     styled = df_trades.style
     if "Profit/Loss" in df_trades.columns:
-        styled = styled.map(_style_pnl, subset=["Profit/Loss"])
+        styled = styled.map(_pnl_style, subset=["Profit/Loss"])
     if "Order Status" in df_trades.columns:
-        styled = styled.map(_style_status, subset=["Order Status"])
+        styled = styled.map(_status_style, subset=["Order Status"])
 
     st.dataframe(styled, use_container_width=True, hide_index=True)
+
+
+def render_bottom_banner() -> None:
+    st.markdown(
+        """
+        <div class="lq-bottom-banner">
+            <div class="lq-bot-brand">🦁 LEO QUANTA • ⛰️ SUNRISE TERMINAL</div>
+            <div class="lq-bot-pillars">Algo Trading &nbsp;|&nbsp; Discipline &nbsp;|&nbsp; Capital Protection</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
