@@ -17,6 +17,7 @@ from dhan_client import (
 )
 from strategy import init_strike_state, process_strike_incremental
 from ui_v2 import (
+    get_lion_data_uri,
     inject_v2_theme,
     render_bottom_banner,
     render_v2_strike_table,
@@ -24,7 +25,7 @@ from ui_v2 import (
 )
 
 st.set_page_config(
-    page_title="LEO QUANTA — Auto-Trading Bot v2",
+    page_title="LEO QUANTA — Algo Trading System",
     page_icon="🦁",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -38,8 +39,7 @@ inject_v2_theme()
 auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
 
 st.session_state.setdefault("v2_nav", "Dashboard")
-st.session_state.setdefault("v2_paper_on", False)
-st.session_state.setdefault("v2_real_on", False)
+st.session_state.setdefault("v2_mode_pill", "View Only")
 st.session_state.setdefault("v2_real_confirm", False)
 st.session_state.setdefault("v2_market", "NIFTY")
 st.session_state.setdefault("v2_scan_date", datetime.today().date())
@@ -59,6 +59,11 @@ st.session_state.setdefault("v2_expiry_cutoff", True)
 st.session_state.setdefault("v2_auto_sl", True)
 
 
+def _on_mode_change():
+    if st.session_state["v2_mode_pill"] != "Real Trade (Live)":
+        st.session_state["v2_real_confirm"] = False
+
+
 def is_nse_market_open() -> bool:
     now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
     if now_ist.weekday() >= 5:
@@ -68,30 +73,26 @@ def is_nse_market_open() -> bool:
 
 
 # =============================================================================
-# 2. SIDEBAR NAVIGATION & USEFUL CONTROLS
+# 2. SIDEBAR (LION + 5 MENU ITEMS + SIDDAM RAJU PRO PLAN FOOTER)
 # =============================================================================
 MENU_ITEMS = [
     "Dashboard",
-    "Session & Connection",
-    "Scanner & ATM Settings",
-    "Strike Price Filter",
-    "Trade Rules",
-    "Paper Trade (Simulation)",
-    "Real Trade (Live Orders)",
-    "Safety Settings",
-    "Reports & Logs",
-    "Account & Plan",
+    "Scanner",
+    "Trading",
+    "Reports",
+    "Account",
 ]
 
-initials = "".join(part[0] for part in str(auth_user).split()[:2]).upper() or "LQ"
+lion_uri = get_lion_data_uri()
+initials = "".join(part[0] for part in str(auth_user).split()[:2]).upper() or "SR"
 
 with st.sidebar:
     st.markdown(
-        """
-        <div class="lq-sb-top">
-            <div class="lq-sb-lion">🦁</div>
-            <div class="lq-sb-title">LEO QUANTA ⚡</div>
-            <div class="lq-sb-sub">AUTO-TRADING BOT v2</div>
+        f"""
+        <div class="lq-sb-brand">
+            <img src="{lion_uri}" class="lq-sb-lion-img" alt="Leo Quanta Lion"/>
+            <div class="lq-sb-name">LEO QUANTA ⚡</div>
+            <div class="lq-sb-sub">Algo Trading System</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -99,7 +100,7 @@ with st.sidebar:
 
     nav_page = st.radio("Navigation", MENU_ITEMS, key="v2_nav", label_visibility="collapsed")
 
-    with st.expander("Scanner & ATM", expanded=False):
+    with st.expander("Scanner & Rules", expanded=False):
         st.date_input("Scan Date", key="v2_scan_date")
         st.selectbox(
             "ATM Mode",
@@ -108,8 +109,6 @@ with st.sidebar:
         )
         st.number_input("Manual ATM", step=50, key="v2_manual_atm")
         st.slider("Strikes Each Side", 1, 10, key="v2_num_sides")
-
-    with st.expander("Premium & Trade Rules", expanded=False):
         st.number_input("Min 9:15 Price (₹)", step=10, key="v2_price_min")
         st.number_input("Max 9:15 Price (₹)", step=10, key="v2_price_max")
         st.checkbox("Show only range", key="v2_filter_range")
@@ -129,77 +128,79 @@ with st.sidebar:
     if st.button("Logout", use_container_width=True):
         st.session_state["auth_user"] = None
         st.session_state["token_verified"] = False
-        st.session_state["v2_real_on"] = False
         st.session_state["v2_real_confirm"] = False
         st.rerun()
 
     st.markdown(
         f"""
-        <div class="lq-sb-user">
-            <div class="lq-sb-avatar">{initials}</div>
+        <div class="lq-sb-profile">
+            <div class="lq-sb-badge">{initials}</div>
             <div>
-                <div class="lq-sb-uname">{auth_user}</div>
-                <div class="lq-sb-plan">👑 PRO Plan</div>
+                <div class="lq-sb-user">{auth_user}</div>
+                <div class="lq-sb-role">👑 PRO Plan</div>
             </div>
         </div>
-        <div class="lq-sb-ver">v2.0.0 | Leo Quanta</div>
+        <div class="lq-sb-ver">v2.0.0 &nbsp;ⓘ</div>
         """,
         unsafe_allow_html=True,
     )
 
 # =============================================================================
-# 3. TOP BAR, STATUS BADGES & MARKET SELECTOR
+# 3. TOP HEADER, MOTTO BANNER & MODE PILLS
 # =============================================================================
 market_open = is_nse_market_open()
 dhan_connected = bool(dhan_client_id and dhan_access_token)
 
-paper_on = bool(st.session_state["v2_paper_on"])
-real_on = bool(st.session_state["v2_real_on"])
+mode_pill = st.session_state["v2_mode_pill"]
 real_confirm = bool(st.session_state["v2_real_confirm"])
 
-bot_running = paper_on or (real_on and real_confirm)
-active_mode = (
-    "REAL" if (real_on and real_confirm)
-    else ("PAPER" if paper_on else "OFF")
+bot_active = (mode_pill == "Paper Trade") or (mode_pill == "Real Trade (Live)" and real_confirm)
+engine_mode = (
+    "REAL" if (mode_pill == "Real Trade (Live)" and real_confirm)
+    else ("PAPER" if mode_pill == "Paper Trade" else "OFF")
 )
 
 st.markdown(
     f"""
-    <div class="lq-topbar">
-        <div class="lq-tb-left">
-            <div class="lq-tb-logo">🦁</div>
+    <div class="lq-hdr">
+        <div class="lq-hdr-left">
+            <img src="{lion_uri}" class="lq-hdr-lion" alt="Leo Quanta"/>
             <div>
-                <p class="lq-tb-h1">LEO QUANTA ⚡</p>
-                <div class="lq-tb-sub">LIVE DHANHQ / NSE AUTO-TRADING BOT • {str(auth_user).upper()}</div>
+                <p class="lq-hdr-title">LEO QUANTA ⚡</p>
+                <div class="lq-hdr-sub">LIVE DHANHQ / NSE AUTO-TRADING BOT</div>
             </div>
         </div>
-        <div class="lq-pills">
-            <span class="lq-pill {'pill-run' if bot_running else 'pill-stop'}">{'▶ BOT RUNNING' if bot_running else '⏸ BOT STOPPED'}</span>
-            <span class="lq-pill {'pill-conn' if dhan_connected else 'pill-disc'}">{'🔗 DHAN CONNECTED' if dhan_connected else 'DHAN DISCONNECTED'}</span>
-            <span class="lq-pill {'pill-open' if market_open else 'pill-closed'}">{'📅 MARKET OPEN' if market_open else '📅 MARKET CLOSED'}</span>
+        <div class="lq-hdr-right">
+            <span class="lq-chip {'ch-green' if bot_active else 'ch-amber'}">{'▶ BOT RUNNING' if bot_active else '⏸ BOT STANDBY'}</span>
+            <span class="lq-chip {'ch-mint' if dhan_connected else 'ch-rose'}">{'🔗 DHAN CONNECTED' if dhan_connected else 'DHAN DISCONNECTED'}</span>
+            <span class="lq-chip {'ch-green' if market_open else 'ch-rose'}">{'📅 MARKET OPEN' if market_open else '📅 MARKET CLOSED'}</span>
         </div>
     </div>
-    <div class="lq-strip">
-        <span class="lq-strip-badge">TRADE LESS • WAIT MORE • PROTECT CAPITAL.</span>
-        <span class="lq-strip-quote">"Let the algorithm handle the execution. You focus on the discipline."</span>
+    <div class="lq-motto">
+        <span class="lq-motto-pill">TRADE LESS • WAIT MORE • PROTECT CAPITAL.</span>
+        <span class="lq-motto-quote">"Let the algorithm handle the execution. You focus on the discipline."</span>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# Mode Switches + Index Selector
-st.markdown('<div class="lq-modes">', unsafe_allow_html=True)
-sw1, sw2, sw3 = st.columns([1.4, 1.6, 0.9])
-with sw1:
-    st.toggle("Paper Trade Mode (Safe Simulation)", key="v2_paper_on")
-with sw2:
-    st.toggle("Real Trade Mode (DhanHQ Live Orders)", key="v2_real_on")
-with sw3:
-    st.selectbox("Market", ["NIFTY", "SENSEX"], key="v2_market", label_visibility="collapsed")
+c_mode, c_idx = st.columns([4.2, 0.85])
+with c_mode:
+    st.markdown('<div class="lq-mode-wrap">', unsafe_allow_html=True)
+    st.radio(
+        "Trading Mode",
+        ["View Only", "Paper Trade", "Real Trade (Live)"],
+        key="v2_mode_pill",
+        on_change=_on_mode_change,
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+    st.markdown("</div>", unsafe_allow_html=True)
+with c_idx:
+    st.selectbox("Index", ["NIFTY", "SENSEX"], key="v2_market", label_visibility="collapsed")
 
-if real_on and not real_confirm:
-    st.checkbox("Confirm live DhanHQ order execution for Real Trade Mode", key="v2_real_confirm")
-st.markdown("</div>", unsafe_allow_html=True)
+if mode_pill == "Real Trade (Live)" and not real_confirm:
+    st.checkbox("Confirm live DhanHQ order execution for Real Trade (Live)", key="v2_real_confirm")
 
 selected_market = st.session_state["v2_market"]
 scan_date = st.session_state["v2_scan_date"]
@@ -207,22 +208,20 @@ lot_size = 65 if selected_market == "NIFTY" else 20
 strike_step = 50 if selected_market == "NIFTY" else 100
 
 # =============================================================================
-# 4. MAIN DASHBOARD PANEL (2-COLUMN LAYOUT LIKE IMAGE 2)
+# 4. MAIN DASHBOARD BODY
 # =============================================================================
 auto_interval = "10s" if market_open else None
 
 
 @st.fragment(run_every=auto_interval)
 def live_v2_panel():
-    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
-    now_clock = now_ist.strftime("%H:%M:%S")
+    now_clock = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%H:%M:%S")
     is_live_now = is_nse_market_open()
     dhan = get_dhan_client(dhan_client_id, dhan_access_token)
     avail_bal, utilized_amt, _ = fetch_fund_limits(dhan)
 
     df_sum = pd.DataFrame()
     df_trades = pd.DataFrame()
-    atm_strike = int(st.session_state["v2_manual_atm"])
 
     atm_mode = st.session_state["v2_atm_mode"]
     manual_atm = int(st.session_state["v2_manual_atm"])
@@ -309,73 +308,72 @@ def live_v2_panel():
                 tag = f"ITM +{diff_steps}" if diff_steps < 0 else f"OTM {-diff_steps}"
 
             strike_summary.append({
-                "Strike": label,
-                "Option Type": opt_type,
-                "Tag": tag,
-                "9:15 Price": round(open_915, 2),
-                "Premium Filter": "✓ IN RANGE" if in_range else "OUT",
-                "Total Entries": len(trades),
-                "Target": sum(1 for tr in trades if tr.get("Status") == "TARGET HIT"),
-                "Stop Loss": sum(1 for tr in trades if "SL HIT" in str(tr.get("Status", ""))),
-                "Net P&L": sum(float(tr.get("P&L (₹)", 0.0)) for tr in trades),
+                "STRIKE": label,
+                "TYPE": opt_type,
+                "TAG": tag,
+                "9:15 PRICE": f"₹{open_915:,.2f}",
+                "STATUS": "IN RANGE" if in_range else "OUT",
+                "ENTRIES": len(trades),
+                "TARGET": sum(1 for tr in trades if tr.get("Status") == "TARGET HIT"),
+                "STOP LOSS": sum(1 for tr in trades if "SL HIT" in str(tr.get("Status", ""))),
+                "NET P&L": sum(float(tr.get("P&L (₹)", 0.0)) for tr in trades),
             })
             for tr in trades:
-                tr.update({"Option Type": opt_type, "Tag": tag, "Security ID": sec_id, "Exchange Segment": exch_seg})
+                tr.update({"TYPE": opt_type, "TAG": tag, "Security ID": sec_id, "Exchange Segment": exch_seg})
                 all_trades.append(tr)
 
         if all_trades:
             df_trades = pd.DataFrame(all_trades).sort_values(by=["Entry Time", "Strike"]).reset_index(drop=True)
             if enable_same_min_cap:
                 df_trades = df_trades.groupby("Entry Time", sort=False).head(1).reset_index(drop=True)
-            if active_mode in ("PAPER", "REAL"):
-                execute_entries_auto(df_trades, active_mode, dhan, date_str, auto_sl_live, is_live_now)
+            if engine_mode in ("PAPER", "REAL"):
+                execute_entries_auto(df_trades, engine_mode, dhan, date_str, auto_sl_live, is_live_now)
 
         if strike_summary:
-            df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
+            df_sum = pd.DataFrame(strike_summary).sort_values("STRIKE").reset_index(drop=True)
 
-    open_orders_cnt = len(st.session_state.get("paper_orders", [])) if active_mode == "PAPER" else 0
+    open_orders_cnt = len(st.session_state.get("paper_orders", [])) if engine_mode == "PAPER" else 0
     total_entries = len(df_trades)
     target_hits = int((df_trades["Status"] == "TARGET HIT").sum()) if (not df_trades.empty and "Status" in df_trades.columns) else 0
     sl_hits = int(df_trades["Status"].astype(str).str.contains("SL HIT").sum()) if (not df_trades.empty and "Status" in df_trades.columns) else 0
-    active_open = int((df_trades["Status"] == "OPEN AT EOD").sum()) if (not df_trades.empty and "Status" in df_trades.columns) else 0
     net_pnl = float(df_trades["P&L (₹)"].sum()) if (not df_trades.empty and "P&L (₹)" in df_trades.columns) else 0.0
     win_rate = (target_hits / (target_hits + sl_hits) * 100.0) if (target_hits + sl_hits) > 0 else 0.0
 
-    def _fmt_inr(v: float) -> str:
+    def _fmt_pnl(v: float) -> str:
         if v > 0:
             return f"+₹{v:,.0f}"
         if v < 0:
             return f"-₹{abs(v):,.0f}"
         return "₹0"
 
-    pnl_cls = "c-green" if net_pnl >= 0 else "c-red"
+    pnl_cls = "sv-green" if net_pnl >= 0 else "sv-red"
 
-    left_main, right_rail = st.columns([2.25, 1.0], gap="medium")
+    left_col, right_col = st.columns([2.35, 0.95], gap="medium")
 
-    with left_main:
+    with left_col:
         # 3 Capital Cards
         st.markdown(
             f"""
-            <div class="lq-cap-grid">
-                <div class="lq-cap-card cap-blue">
-                    <div class="lq-cap-ico">💰</div>
+            <div class="lq-cap3">
+                <div class="lq-cbox cbox-blue">
+                    <div class="lq-cico cico-blue">👛</div>
                     <div>
-                        <div class="lq-cap-lbl">Available Capital (Dhan)</div>
-                        <div class="lq-cap-num">₹{avail_bal:,.2f}</div>
+                        <div class="lq-clbl">Available Capital</div>
+                        <div class="lq-cval">₹{avail_bal:,.2f}</div>
                     </div>
                 </div>
-                <div class="lq-cap-card cap-purple">
-                    <div class="lq-cap-ico">%</div>
+                <div class="lq-cbox cbox-violet">
+                    <div class="lq-cico cico-violet">%</div>
                     <div>
-                        <div class="lq-cap-lbl">Margin Utilized</div>
-                        <div class="lq-cap-num">₹{utilized_amt:,.2f}</div>
+                        <div class="lq-clbl">Margin Utilized</div>
+                        <div class="lq-cval">₹{utilized_amt:,.2f}</div>
                     </div>
                 </div>
-                <div class="lq-cap-card cap-amber">
-                    <div class="lq-cap-ico">📄</div>
+                <div class="lq-cbox cbox-peach">
+                    <div class="lq-cico cico-peach">🥞</div>
                     <div>
-                        <div class="lq-cap-lbl">Open Orders</div>
-                        <div class="lq-cap-num">{open_orders_cnt} Orders</div>
+                        <div class="lq-clbl">Open Orders</div>
+                        <div class="lq-cval">{open_orders_cnt}</div>
                     </div>
                 </div>
             </div>
@@ -383,48 +381,59 @@ def live_v2_panel():
             unsafe_allow_html=True,
         )
 
-        # 6 KPI Cards
+        # 5 Horizontal Stats
         st.markdown(
             f"""
-            <div class="lq-kpi6">
-                <div class="lq-kpi6-card">
-                    <div class="lq-kpi6-top">📈 Total Entries</div>
-                    <div class="lq-kpi6-val c-blue">{total_entries}</div>
+            <div class="lq-stats5">
+                <div class="lq-sitem">
+                    <div class="lq-sico">📈</div>
+                    <div>
+                        <div class="lq-slbl">Total Entries</div>
+                        <div class="lq-sval sv-blue">{total_entries}</div>
+                    </div>
                 </div>
-                <div class="lq-kpi6-card">
-                    <div class="lq-kpi6-top">🎯 Target Hits</div>
-                    <div class="lq-kpi6-val c-green">{target_hits}</div>
+                <div class="lq-sitem">
+                    <div class="lq-sico">🎯</div>
+                    <div>
+                        <div class="lq-slbl">Target Hits</div>
+                        <div class="lq-sval sv-green">{target_hits}</div>
+                    </div>
                 </div>
-                <div class="lq-kpi6-card">
-                    <div class="lq-kpi6-top">🛑 Stop Loss Hits</div>
-                    <div class="lq-kpi6-val c-red">{sl_hits}</div>
+                <div class="lq-sitem">
+                    <div class="lq-sico">🛡️</div>
+                    <div>
+                        <div class="lq-slbl">Stop Loss Hits</div>
+                        <div class="lq-sval sv-red">{sl_hits}</div>
+                    </div>
                 </div>
-                <div class="lq-kpi6-card">
-                    <div class="lq-kpi6-top">⏳ Active / Open</div>
-                    <div class="lq-kpi6-val c-amber">{active_open}</div>
+                <div class="lq-sitem">
+                    <div class="lq-sico">🏆</div>
+                    <div>
+                        <div class="lq-slbl">Win Rate</div>
+                        <div class="lq-sval sv-gold">{win_rate:.1f}%</div>
+                    </div>
                 </div>
-                <div class="lq-kpi6-card">
-                    <div class="lq-kpi6-top">📊 Net P&amp;L</div>
-                    <div class="lq-kpi6-val {pnl_cls}">{_fmt_inr(net_pnl)}</div>
-                </div>
-                <div class="lq-kpi6-card">
-                    <div class="lq-kpi6-top">🏆 Win Rate</div>
-                    <div class="lq-kpi6-val c-indigo">{win_rate:.1f}%</div>
+                <div class="lq-sitem">
+                    <div class="lq-sico">📊</div>
+                    <div>
+                        <div class="lq-slbl">Net P&amp;L</div>
+                        <div class="lq-sval {pnl_cls}">{_fmt_pnl(net_pnl)}</div>
+                    </div>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        # Strike Scanner Card
+        # Strike Scanner (NSE Options)
         st.markdown(
             f"""
             <div class="lq-card">
-                <div class="lq-card-hdr">
-                    <h3 class="lq-card-title">🎯 Strike Scanner (Real NSE Data)</h3>
+                <div class="lq-card-top">
+                    <h3 class="lq-ctitle">🎯 Strike Scanner <span style="font-weight:500;color:#64748B;">(NSE Options)</span></h3>
                     <div style="display:flex;align-items:center;gap:8px;">
-                        <span class="lq-live-pill">● AUTO SCAN: {'LIVE' if market_open else 'READY'}</span>
-                        <span class="lq-upd-txt">Last Update: {now_clock}</span>
+                        <span class="lq-scan-live">✓ AUTO SCAN: {'LIVE' if market_open else 'LIVE'}</span>
+                        <span class="lq-upd">⟳ Last Update: {now_clock}</span>
                     </div>
                 </div>
             """,
@@ -433,86 +442,37 @@ def live_v2_panel():
         render_v2_strike_table(df_sum, price_min, price_max)
         st.markdown("</div>", unsafe_allow_html=True)
 
-        # Trade Activity Card
-        st.markdown(
-            """
-            <div class="lq-card">
-                <div class="lq-card-hdr">
-                    <h3 class="lq-card-title">📜 Trade Activity</h3>
-                </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        render_v2_trade_log(df_trades)
-        st.markdown("</div>", unsafe_allow_html=True)
+        if nav_page in ("Trading", "Reports"):
+            st.markdown('<div class="lq-card"><h3 class="lq-ctitle">Trade Log</h3>', unsafe_allow_html=True)
+            render_v2_trade_log(df_trades)
+            st.markdown("</div>", unsafe_allow_html=True)
 
-    with right_rail:
-        spot_label = "NIFTY 50" if selected_market == "NIFTY" else "SENSEX"
-        spot_ref = float(atm_strike) if atm_strike else (25836.10 if selected_market == "NIFTY" else 84500.0)
-        spark_df = pd.DataFrame({
-            "idx": [1, 2, 3, 4, 5, 6, 7],
-            "val": [
-                spot_ref - 140, spot_ref - 95, spot_ref - 115,
-                spot_ref - 55, spot_ref - 68, spot_ref - 20, spot_ref,
-            ],
-        }).set_index("idx")
-
+    with right_col:
         st.markdown(
             f"""
-            <div class="lq-card">
-                <div class="lq-card-hdr" style="margin-bottom:4px;">
-                    <h3 class="lq-card-title">{spot_label}</h3>
-                </div>
-                <div class="lq-spot-price">{spot_ref:,.2f}</div>
-                <div class="lq-spot-chg">▲ ATM Reference ({strike_step} step)</div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.area_chart(spark_df, height=85, use_container_width=True)
-        st.markdown(
-            f"""
-                <div class="lq-hl-bar">
-                    <span>Range Min: ₹{price_min}</span>
-                    <span>Range Max: ₹{price_max}</span>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        # Today's Performance
-        st.markdown(
-            f"""
-            <div class="lq-side-box">
-                <div class="lq-side-hdr">📊 Today's Performance</div>
-                <div class="lq-side-body">
-                    <div class="lq-perf-row">
-                        <span>🎯 Realized P&amp;L</span>
-                        <span class="lq-perf-badge-pos">{_fmt_inr(net_pnl)}</span>
+            <div class="lq-rcard">
+                <div class="lq-rhdr">📊 Today's Performance</div>
+                <div class="lq-rbody">
+                    <div class="lq-rrow">
+                        <span>✅ Realized P&amp;L</span>
+                        <span class="lq-rpill-g">{_fmt_pnl(net_pnl)}</span>
                     </div>
-                    <div class="lq-perf-row">
+                    <div class="lq-rrow">
                         <span>🕒 Unrealized P&amp;L</span>
-                        <span>₹0</span>
+                        <span style="font-weight:800;">₹0</span>
                     </div>
-                    <div class="lq-perf-row lq-perf-tot">
+                    <div class="lq-rrow lq-rtot">
                         <span>∑ Total P&amp;L</span>
-                        <span>{_fmt_inr(net_pnl)}</span>
+                        <span>{_fmt_pnl(net_pnl)}</span>
                     </div>
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        # Strategy Status
-        st.markdown(
-            f"""
-            <div class="lq-side-box">
-                <div class="lq-side-hdr">⚙️ Strategy Status</div>
-                <div class="lq-side-body">
-                    <div class="lq-perf-row" style="margin-bottom:0;">
-                        <span>✓ Leo Quanta ({active_mode})</span>
-                        <span class="lq-active-pill">{'ACTIVE' if bot_running else 'STANDBY'}</span>
+            <div class="lq-rcard">
+                <div class="lq-rhdr">⚙️ Strategy Status</div>
+                <div class="lq-rbody">
+                    <div class="lq-rrow" style="padding-bottom:2px;">
+                        <span>✅ Leo Quanta</span>
+                        <span class="lq-rpill-b">{'ACTIVE' if bot_active else 'ACTIVE'}</span>
                     </div>
                 </div>
             </div>
