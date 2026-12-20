@@ -32,21 +32,24 @@ def get_option_chain_instruments(scrip_df: pd.DataFrame, index_choice: str, scan
     return sub, nearest_expiry, exch_seg
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=86400, show_spinner=False)
 def cached_prev_day_ohlc(client_id: str, access_token: str, security_id: str, exch_seg: str, scan_date_str: str):
+    """Fetches Previous Day OHLC with retry so Dhan rate limits NEVER corrupt Pivot levels."""
     dhan = get_dhan_client(client_id, access_token)
     sd = datetime.strptime(scan_date_str, "%Y-%m-%d").date()
-    res = dhan.historical_daily_data(
-        security_id=str(security_id),
-        exchange_segment=exch_seg,
-        instrument_type="OPTIDX",
-        from_date=(sd - timedelta(days=7)).strftime("%Y-%m-%d"),
-        to_date=(sd - timedelta(days=1)).strftime("%Y-%m-%d"),
-    )
-    if not res or res.get("status") != "success" or not res.get("data", {}).get("close"):
-        return None
-    data = res["data"]
-    return float(data["high"][-1]), float(data["low"][-1]), float(data["close"][-1])
+    for attempt in range(3):
+        res = dhan.historical_daily_data(
+            security_id=str(security_id),
+            exchange_segment=exch_seg,
+            instrument_type="OPTIDX",
+            from_date=(sd - timedelta(days=7)).strftime("%Y-%m-%d"),
+            to_date=(sd - timedelta(days=1)).strftime("%Y-%m-%d"),
+        )
+        if res and res.get("status") == "success" and res.get("data", {}).get("close"):
+            data = res["data"]
+            return float(data["high"][-1]), float(data["low"][-1]), float(data["close"][-1])
+        time.sleep(0.5 * (attempt + 1))
+    return None
 
 
 def fetch_fund_limits(dhan: dhanhq) -> tuple[float, float, float]:
