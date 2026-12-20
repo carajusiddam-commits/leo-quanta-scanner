@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
+from auth_manager import require_login_and_token
 from dhan_client import (
     get_dhan_client,
     load_dhan_scrip_master,
@@ -23,6 +24,11 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 inject_theme()
+
+# =============================================================================
+# LOGIN / REGISTRATION & 24-HOUR TOKEN VERIFICATION GATE
+# =============================================================================
+auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
 
 
 def is_nse_market_open() -> bool:
@@ -73,9 +79,13 @@ with st.sidebar:
         '<div class="sidebar-brand-sub">Modular Auto-Trading Bot</div></div>',
         unsafe_allow_html=True,
     )
-    with st.expander("🔑 DhanHQ Credentials", expanded=True):
-        dhan_client_id = st.text_input("Dhan Client ID", type="password")
-        dhan_access_token = st.text_input("Dhan Access Token", type="password")
+    with st.expander("👤 Account & Session", expanded=True):
+        st.success(f"Logged in as **{auth_user}**")
+        st.caption(f"Dhan ID: `{dhan_client_id}`")
+        if st.button("Logout", use_container_width=True):
+            st.session_state["auth_user"] = None
+            st.session_state["token_verified"] = False
+            st.rerun()
     with st.expander("⚙️ Scanner & ATM Settings", expanded=True):
         index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
         lot_size = 65 if index_choice == "NIFTY" else 20
@@ -155,10 +165,6 @@ bg_interval = "10s" if (creds_ok and market_is_live) else None
 
 @st.fragment(run_every=bg_interval)
 def live_market_panel():
-    if not creds_ok:
-        st.info("Enter your **Dhan Client ID** and **Dhan Access Token** in the left sidebar to load live **Available Capital** and NSE option data.")
-        return
-
     # Shared Dhan client (created once, reused everywhere)
     dhan = get_dhan_client(dhan_client_id, dhan_access_token)
 
