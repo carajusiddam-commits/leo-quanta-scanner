@@ -1,5 +1,4 @@
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 
@@ -14,7 +13,7 @@ def inject_v2_theme() -> None:
         }
         .block-container {
             max-width: 1460px;
-            padding-top: 0.95rem;
+            padding-top: 0.9rem;
             padding-bottom: 1.8rem;
         }
 
@@ -71,19 +70,8 @@ def inject_v2_theme() -> None:
             font-size: 22px;
             flex-shrink: 0;
         }
-        .lq-sb-title {
-            font-size: 15.5px;
-            font-weight: 800;
-            color: #FFFFFF;
-            line-height: 1.15;
-        }
-        .lq-sb-sub {
-            font-size: 9.5px;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            color: #EAF3FF;
-            margin-top: 2px;
-        }
+        .lq-sb-title { font-size: 15.5px; font-weight: 800; color: #FFFFFF; line-height: 1.15; }
+        .lq-sb-sub { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; color: #EAF3FF; margin-top: 2px; }
         .lq-sb-profile {
             margin-top: 14px;
             padding: 12px;
@@ -130,13 +118,7 @@ def inject_v2_theme() -> None:
             margin: 0;
             line-height: 1.15;
         }
-        .lq-h-sub {
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 0.07em;
-            color: #175CFF;
-            margin: 2px 0 0 0;
-        }
+        .lq-h-sub { font-size: 11px; font-weight: 800; letter-spacing: 0.07em; color: #175CFF; margin: 2px 0 0 0; }
         .lq-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
         .lq-pill {
             padding: 5px 11px;
@@ -341,62 +323,6 @@ def render_headline(title: str, tone: str = "royal", right_html: str = "") -> No
         """,
         unsafe_allow_html=True,
     )
-
-
-def render_nifty_market_card(spot_info: dict) -> None:
-    st.markdown('<div class="lq-panel">', unsafe_allow_html=True)
-    render_headline("📈 NIFTY 50 Market Overview", "royal", '<span class="lq-pill p-blue">LIVE NSE</span>')
-
-    ltp = spot_info.get("ltp")
-    if ltp is None:
-        st.info("Live NIFTY 50 data is unavailable for the selected date.")
-        st.markdown("</div>", unsafe_allow_html=True)
-        return
-
-    chg = spot_info.get("chg", 0.0) or 0.0
-    pct = spot_info.get("pct", 0.0) or 0.0
-    high = spot_info.get("high")
-    low = spot_info.get("low")
-    df = spot_info.get("df")
-    sign = "+" if chg > 0 else ""
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("NIFTY 50", f"{ltp:,.2f}", f"{sign}{chg:,.2f} ({sign}{pct:.2f}%)")
-    m2.metric("Intraday High", f"{high:,.2f}" if high is not None else "—")
-    m3.metric("Intraday Low", f"{low:,.2f}" if low is not None else "—")
-
-    if df is not None and not df.empty and "close" in df.columns:
-        x_vals = df["timestamp"] if "timestamp" in df.columns else df.index
-        y_vals = df["close"].astype(float)
-        is_pos = float(y_vals.iloc[-1]) >= float(y_vals.iloc[0])
-        line_col = "#0CA66A" if is_pos else "#E53945"
-        fill_col = "rgba(12, 166, 106, 0.12)" if is_pos else "rgba(229, 57, 69, 0.12)"
-
-        fig = go.Figure()
-        fig.add_trace(
-            go.Scatter(
-                x=x_vals,
-                y=y_vals,
-                mode="lines",
-                line=dict(color=line_col, width=2.2),
-                fill="tozeroy",
-                fillcolor=fill_col,
-                hovertemplate="Time: %{x}<br>NIFTY: %{y:,.2f}<extra></extra>",
-            )
-        )
-        fig.update_layout(
-            height=175,
-            margin=dict(l=4, r=8, t=6, b=4),
-            paper_bgcolor="#FFFFFF",
-            plot_bgcolor="#F8FAFF",
-            hovermode="x unified",
-            xaxis=dict(showgrid=True, gridcolor="#EDF2FA", tickfont=dict(size=10)),
-            yaxis=dict(showgrid=True, gridcolor="#EDF2FA", tickformat=",.0f", tickfont=dict(size=10)),
-            showlegend=False,
-        )
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int) -> None:
