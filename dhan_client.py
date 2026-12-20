@@ -61,18 +61,29 @@ def fetch_fund_limits(dhan: dhanhq) -> tuple[float, float, float]:
         return 0.0, 0.0, 0.0
 
 
-def resolve_atm_strike(dhan: dhanhq, index_choice: str, atm_mode: str, scan_date, strike_step: int, manual_atm: int) -> int:
+@st.cache_data(ttl=3600, show_spinner=False)
+def cached_atm_strike(
+    client_id: str,
+    access_token: str,
+    index_choice: str,
+    atm_mode: str,
+    scan_date_str: str,
+    strike_step: int,
+    manual_atm: int,
+) -> int:
+    """Locks ATM strike once per scan_date so it NEVER jumps on refresh."""
+    dhan = get_dhan_client(client_id, access_token)
+    sd = datetime.strptime(scan_date_str, "%Y-%m-%d").date()
+    next_day = (sd + timedelta(days=1)).strftime("%Y-%m-%d")
     spot_id = "13" if index_choice == "NIFTY" else "51"
-    date_str = scan_date.strftime("%Y-%m-%d")
-    next_day = (scan_date + timedelta(days=1)).strftime("%Y-%m-%d")
 
     if atm_mode == "Auto (Previous Day Closing)":
         prev_res = dhan.historical_daily_data(
             security_id=spot_id,
             exchange_segment="IDX_I",
             instrument_type="INDEX",
-            from_date=(scan_date - timedelta(days=10)).strftime("%Y-%m-%d"),
-            to_date=(scan_date - timedelta(days=1)).strftime("%Y-%m-%d"),
+            from_date=(sd - timedelta(days=10)).strftime("%Y-%m-%d"),
+            to_date=(sd - timedelta(days=1)).strftime("%Y-%m-%d"),
         )
         if prev_res and prev_res.get("status") == "success" and prev_res.get("data", {}).get("close"):
             return int(round(float(prev_res["data"]["close"][-1]) / strike_step) * strike_step)
@@ -81,7 +92,7 @@ def resolve_atm_strike(dhan: dhanhq, index_choice: str, atm_mode: str, scan_date
             security_id=spot_id,
             exchange_segment="IDX_I",
             instrument_type="INDEX",
-            from_date=date_str,
+            from_date=scan_date_str,
             to_date=next_day,
         )
         if s_res and s_res.get("status") == "success" and s_res.get("data", {}).get("open"):
