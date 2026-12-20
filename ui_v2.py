@@ -6,298 +6,299 @@ def inject_v2_theme() -> None:
     st.markdown(
         """
         <style>
-        .stApp {
-            background-color: #F4F7FC !important;
-            color: #071B49 !important;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }
-        .block-container {
-            max-width: 1460px;
-            padding-top: 0.9rem;
-            padding-bottom: 1.8rem;
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+        /* Hide default Streamlit chrome & floating badges */
+        header[data-testid="stHeader"] { background: transparent !important; }
+        div[data-testid="stToolbar"] { display: none !important; }
+        div[data-testid="stDecoration"] { display: none !important; }
+        div[data-testid="stStatusWidget"] { display: none !important; }
+        div[data-testid="stBottom"] { display: none !important; }
+        #MainMenu, footer { visibility: hidden; }
+
+        html, body, .stApp {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #0B1120 !important;
+            color: #F1F5F9 !important;
         }
 
-        /* Deep Navy Sidebar */
+        .block-container {
+            max-width: 1440px;
+            padding-top: 1.15rem !important;
+            padding-bottom: 2rem !important;
+        }
+
+        /* Sidebar */
         section[data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #071B49 0%, #0A2563 58%, #051230 100%) !important;
-            border-right: 1px solid rgba(255, 255, 255, 0.12);
+            background: #0F172A !important;
+            border-right: 1px solid #1E293B !important;
         }
-        section[data-testid="stSidebar"] label,
         section[data-testid="stSidebar"] .stMarkdown p,
+        section[data-testid="stSidebar"] label,
         section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] label span {
-            color: #FFFFFF !important;
-        }
-        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] {
-            gap: 3px;
+            color: #CBD5E1 !important;
+            font-size: 0.875rem;
         }
         section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label {
-            background: rgba(255, 255, 255, 0.05);
+            background: transparent;
             border: 1px solid transparent;
-            border-radius: 9px;
+            border-radius: 8px;
             padding: 6px 10px;
-            font-size: 13px;
+            margin-bottom: 2px;
+            transition: all 0.15s ease;
         }
         section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label:hover {
-            background: rgba(23, 92, 255, 0.35);
-            border-color: rgba(234, 243, 255, 0.35);
+            background: #1E293B;
+            color: #FFFFFF !important;
+        }
+        section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div,
+        section[data-testid="stSidebar"] .stDateInput div[data-baseweb="input"] > div {
+            background-color: #1E293B !important;
+            border: 1px solid #334155 !important;
+            color: #F8FAFC !important;
+            border-radius: 8px !important;
         }
         section[data-testid="stSidebar"] .stButton > button {
-            background: linear-gradient(135deg, #175CFF 0%, #7545E8 100%) !important;
+            background: #1E293B !important;
+            color: #F8FAFC !important;
+            border: 1px solid #334155 !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            font-size: 0.85rem !important;
+            padding: 0.45rem 0.75rem !important;
+            transition: all 0.15s ease;
+        }
+        section[data-testid="stSidebar"] .stButton > button:hover {
+            background: #2563EB !important;
+            border-color: #3B82F6 !important;
             color: #FFFFFF !important;
-            border: none !important;
-            border-radius: 9px !important;
-            font-weight: 700 !important;
         }
 
-        .lq-sb-brand {
+        .lq-brand-box {
             display: flex;
             align-items: center;
-            gap: 11px;
-            padding: 13px;
-            border-radius: 13px;
-            background: linear-gradient(135deg, rgba(23, 92, 255, 0.42), rgba(117, 69, 232, 0.32));
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            margin-bottom: 12px;
+            gap: 10px;
+            padding: 4px 2px 14px 2px;
+            border-bottom: 1px solid #1E293B;
+            margin-bottom: 14px;
         }
-        .lq-sb-lion {
-            width: 42px;
-            height: 42px;
-            border-radius: 11px;
-            background: linear-gradient(135deg, #175CFF, #7545E8);
+        .lq-logo-badge {
+            width: 36px;
+            height: 36px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
+            color: #FFFFFF;
+            font-weight: 800;
+            font-size: 0.9rem;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 22px;
-            flex-shrink: 0;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
         }
-        .lq-sb-title { font-size: 15.5px; font-weight: 800; color: #FFFFFF; line-height: 1.15; }
-        .lq-sb-sub { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; color: #EAF3FF; margin-top: 2px; }
-        .lq-sb-profile {
-            margin-top: 14px;
-            padding: 12px;
-            border-radius: 12px;
-            background: rgba(255, 255, 255, 0.07);
-            border: 1px solid rgba(255, 255, 255, 0.14);
+        .lq-brand-name {
+            font-weight: 700;
+            font-size: 0.95rem;
+            color: #F8FAFC;
+            line-height: 1.2;
         }
-        .lq-sb-u { font-size: 13px; font-weight: 700; color: #FFFFFF; }
-        .lq-sb-m { font-size: 11px; color: #C7D7F5; margin-top: 2px; }
+        .lq-brand-sub {
+            font-size: 0.68rem;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            color: #64748B;
+            text-transform: uppercase;
+        }
+        .lq-sec-lbl {
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: #64748B;
+            text-transform: uppercase;
+            margin: 14px 0 6px 0;
+        }
+        .lq-user-chip {
+            margin-top: 12px;
+            padding: 10px 12px;
+            border-radius: 8px;
+            background: #1E293B;
+            border: 1px solid #334155;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #E2E8F0;
+            letter-spacing: 0.03em;
+        }
 
-        /* Top Header */
-        .lq-header {
-            background: #FFFFFF;
-            border: 1px solid #DCE5F2;
-            border-radius: 15px;
-            padding: 14px 20px;
-            box-shadow: 0 8px 22px rgba(7, 27, 73, 0.06);
+        /* Top Connection Toast */
+        .lq-conn-banner {
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.28);
+            color: #34D399;
+            padding: 10px 16px;
+            border-radius: 10px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-bottom: 14px;
+        }
+
+        /* Page Header & Status Badges */
+        .lq-page-head {
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
             gap: 12px;
-            margin-bottom: 10px;
+            padding-bottom: 14px;
+            border-bottom: 1px solid #1E293B;
+            margin-bottom: 16px;
         }
-        .lq-h-left { display: flex; align-items: center; gap: 12px; }
-        .lq-h-icon {
-            width: 42px;
-            height: 42px;
-            border-radius: 11px;
-            background: linear-gradient(135deg, #175CFF 0%, #7545E8 100%);
-            color: #FFFFFF;
+        .lq-page-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #F8FAFC;
+            margin: 0;
+            line-height: 1.25;
+        }
+        .lq-page-sub {
+            font-size: 0.82rem;
+            color: #94A3B8;
+            margin-top: 3px;
+        }
+        .lq-badges {
             display: flex;
             align-items: center;
-            justify-content: center;
-            font-size: 21px;
-            font-weight: 800;
+            gap: 8px;
+            flex-wrap: wrap;
         }
-        .lq-h-title {
-            font-size: 22px;
-            font-weight: 900;
-            background: linear-gradient(90deg, #071B49 0%, #175CFF 55%, #7545E8 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin: 0;
-            line-height: 1.15;
-        }
-        .lq-h-sub { font-size: 11px; font-weight: 800; letter-spacing: 0.07em; color: #175CFF; margin: 2px 0 0 0; }
-        .lq-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-        .lq-pill {
+        .lq-badge {
             padding: 5px 11px;
             border-radius: 999px;
-            font-size: 11px;
-            font-weight: 800;
+            font-size: 0.74rem;
+            font-weight: 600;
             border: 1px solid transparent;
         }
-        .p-green { background: #E6F8F0; color: #0CA66A; border-color: #A8E6CB; }
-        .p-red { background: #FDECEC; color: #E53945; border-color: #F7B7BD; }
-        .p-orange { background: #FEF4E3; color: #D97706; border-color: #FCD588; }
-        .p-blue { background: #EAF3FF; color: #175CFF; border-color: #B8D4FF; }
-        .p-purple { background: #F3EEFF; color: #7545E8; border-color: #D7C6FF; }
+        .b-neutral { background: #1E293B; color: #CBD5E1; border-color: #334155; }
+        .b-ok { background: rgba(16, 185, 129, 0.14); color: #34D399; border-color: rgba(16, 185, 129, 0.3); }
+        .b-warn { background: rgba(244, 63, 94, 0.14); color: #FB7185; border-color: rgba(244, 63, 94, 0.3); }
 
-        /* Discipline Banner */
-        .lq-disc-banner {
-            background: linear-gradient(95deg, #071B49 0%, #175CFF 55%, #7545E8 100%);
-            border-radius: 13px;
-            padding: 11px 18px;
-            color: #FFFFFF;
+        /* Mode Selector Strip */
+        .lq-mode-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
-            gap: 8px;
-            margin-bottom: 12px;
-            box-shadow: 0 8px 20px rgba(23, 92, 255, 0.16);
+            gap: 10px;
+            margin-bottom: 16px;
         }
-        .lq-disc-bold { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: #EAF3FF; }
-        .lq-disc-sub { font-size: 12px; font-style: italic; color: #FFFFFF; }
-
-        /* Mode Box */
-        .lq-mode-box {
-            background: #FFFFFF;
-            border: 1px solid #DCE5F2;
-            border-radius: 13px;
-            padding: 10px 16px;
-            box-shadow: 0 4px 14px rgba(7, 27, 73, 0.04);
-            margin-bottom: 12px;
+        .lq-mode-label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #E2E8F0;
+        }
+        .lq-mode-hint {
+            font-size: 0.8rem;
+            color: #64748B;
         }
 
-        /* 3 Capital Cards */
-        .lq-cap-row {
+        /* Metric Cards */
+        .lq-grid-3 {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 12px;
             margin-bottom: 12px;
         }
-        .lq-cap-box {
-            border-radius: 14px;
-            padding: 15px 18px;
-            color: #FFFFFF;
-            box-shadow: 0 8px 20px rgba(7, 27, 73, 0.12);
-        }
-        .lq-cap-1 { background: linear-gradient(135deg, #071B49 0%, #175CFF 100%); }
-        .lq-cap-2 { background: linear-gradient(135deg, #4318A8 0%, #7545E8 100%); }
-        .lq-cap-3 { background: linear-gradient(135deg, #C2410C 0%, #F59E0B 100%); }
-        .lq-cap-lbl { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.94; }
-        .lq-cap-num { font-size: 23px; font-weight: 900; margin-top: 6px; }
-
-        /* 6 KPI Cards */
-        .lq-kpi-row {
+        .lq-grid-6 {
             display: grid;
             grid-template-columns: repeat(6, minmax(0, 1fr));
-            gap: 10px;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .lq-metric-card {
+            background: #111827;
+            border: 1px solid #1E293B;
+            border-radius: 12px;
+            padding: 15px 18px;
+            transition: border-color 0.15s ease;
+        }
+        .lq-metric-card:hover {
+            border-color: #334155;
+        }
+        .lq-m-lbl {
+            font-size: 0.7rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #94A3B8;
+        }
+        .lq-m-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.45rem;
+            font-weight: 700;
+            color: #F8FAFC;
+            margin-top: 6px;
+        }
+        .lq-m-val-sm {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: #F8FAFC;
+            margin-top: 6px;
+        }
+        .pos { color: #34D399 !important; }
+        .neg { color: #FB7185 !important; }
+
+        /* Lower Panels */
+        .lq-panel {
+            background: #111827;
+            border: 1px solid #1E293B;
+            border-radius: 12px;
+            padding: 18px 20px;
             margin-bottom: 14px;
         }
-        .lq-kpi-box {
-            background: #FFFFFF;
-            border: 1px solid #DCE5F2;
-            border-radius: 12px;
-            padding: 12px 14px;
-            box-shadow: 0 4px 14px rgba(7, 27, 73, 0.04);
-        }
-        .k-blue { border-top: 4px solid #175CFF; }
-        .k-green { border-top: 4px solid #0CA66A; }
-        .k-red { border-top: 4px solid #E53945; }
-        .k-orange { border-top: 4px solid #F59E0B; }
-        .k-purple { border-top: 4px solid #7545E8; }
-
-        .lq-kpi-lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #5A6B8C; margin-bottom: 4px; }
-        .lq-kpi-num { font-size: 19px; font-weight: 900; }
-        .c-blue { color: #175CFF; }
-        .c-green { color: #0CA66A; }
-        .c-red { color: #E53945; }
-        .c-orange { color: #D97706; }
-        .c-purple { color: #7545E8; }
-
-        /* Colourful Section Headline Ribbons */
-        .lq-headline-bar {
-            border-radius: 11px;
-            padding: 9px 14px;
-            margin-bottom: 10px;
+        .lq-panel-head {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            flex-wrap: wrap;
-            gap: 8px;
+            margin-bottom: 10px;
         }
-        .hl-royal {
-            background: linear-gradient(90deg, #EAF3FF 0%, #F4F8FF 100%);
-            border-left: 5px solid #175CFF;
-        }
-        .hl-royal .lq-hl-text { color: #175CFF; }
-
-        .hl-emerald {
-            background: linear-gradient(90deg, #E6F8F0 0%, #F3FCF8 100%);
-            border-left: 5px solid #0CA66A;
-        }
-        .hl-emerald .lq-hl-text { color: #0CA66A; }
-
-        .hl-purple {
-            background: linear-gradient(90deg, #F3EEFF 0%, #FAF7FF 100%);
-            border-left: 5px solid #7545E8;
-        }
-        .hl-purple .lq-hl-text { color: #7545E8; }
-
-        .hl-amber {
-            background: linear-gradient(90deg, #FEF4E3 0%, #FFFBF3 100%);
-            border-left: 5px solid #F59E0B;
-        }
-        .hl-amber .lq-hl-text { color: #D97706; }
-
-        .hl-navy {
-            background: linear-gradient(90deg, #071B49 0%, #175CFF 100%);
-            border-left: 5px solid #7545E8;
-        }
-        .hl-navy .lq-hl-text { color: #FFFFFF; }
-
-        .lq-hl-text {
-            font-size: 14px;
-            font-weight: 800;
-            letter-spacing: 0.02em;
+        .lq-panel-title {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #F8FAFC;
             margin: 0;
         }
-
-        /* Surface Cards */
-        .lq-panel {
-            background: #FFFFFF;
-            border: 1px solid #DCE5F2;
-            border-radius: 14px;
-            padding: 15px 18px;
-            box-shadow: 0 6px 18px rgba(7, 27, 73, 0.04);
-            margin-bottom: 12px;
+        .lq-panel-tag {
+            font-size: 0.75rem;
+            color: #64748B;
         }
-        .lq-row {
+        .lq-panel-note {
+            font-size: 0.85rem;
+            color: #94A3B8;
+            margin: 4px 0 0 0;
+        }
+        .lq-kv-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 6px 0;
-            border-bottom: 1px solid #EDF2FA;
-            font-size: 12.5px;
+            padding: 10px 0;
+            border-bottom: 1px solid #1E293B;
+            font-size: 0.86rem;
         }
-        .lq-row:last-child { border-bottom: none; }
-        .lq-rk { color: #5A6B8C; font-weight: 600; }
-        .lq-rv { color: #071B49; font-weight: 700; }
-
-        .lq-bottom-banner {
-            margin-top: 14px;
-            border-radius: 15px;
-            padding: 18px 24px;
-            background: linear-gradient(110deg, #071B49 0%, #175CFF 55%, #7545E8 100%);
-            color: #FFFFFF;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 12px;
-            box-shadow: 0 10px 24px rgba(7, 27, 73, 0.14);
+        .lq-kv-row:last-child {
+            border-bottom: none;
+            padding-bottom: 2px;
         }
-        .lq-bot-brand { font-size: 17px; font-weight: 800; letter-spacing: 0.04em; }
-        .lq-bot-pillars { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: #EAF3FF; }
+        .lq-kv-k { color: #94A3B8; }
+        .lq-kv-v {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            color: #F8FAFC;
+        }
 
-        @media (max-width: 1150px) {
-            .lq-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        @media (max-width: 1200px) {
+            .lq-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         }
         @media (max-width: 768px) {
-            .lq-cap-row { grid-template-columns: 1fr; }
-            .lq-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .lq-grid-3, .lq-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         </style>
         """,
@@ -305,105 +306,13 @@ def inject_v2_theme() -> None:
     )
 
 
-def render_headline(title: str, tone: str = "royal", right_html: str = "") -> None:
-    tone_map = {
-        "royal": "hl-royal",
-        "emerald": "hl-emerald",
-        "purple": "hl-purple",
-        "amber": "hl-amber",
-        "navy": "hl-navy",
-    }
-    cls = tone_map.get(tone, "hl-royal")
-    st.markdown(
-        f"""
-        <div class="lq-headline-bar {cls}">
-            <p class="lq-hl-text">{title}</p>
-            <div>{right_html}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int) -> None:
     if df_sum is None or df_sum.empty:
-        st.info("No strikes matched the current filter.")
         return
-
-    def _opt_type_style(val):
-        if val == "CE":
-            return "color: #175CFF; font-weight: 700; background-color: #EAF3FF;"
-        if val == "PE":
-            return "color: #7545E8; font-weight: 700; background-color: #F3EEFF;"
-        return ""
-
-    def _range_style(val):
-        if "IN RANGE" in str(val):
-            return "color: #0CA66A; font-weight: 700;"
-        return "color: #5A6B8C;"
-
-    def _pnl_style(val):
-        try:
-            v = float(val)
-            if v > 0:
-                return "color: #0CA66A; font-weight: 700;"
-            if v < 0:
-                return "color: #E53945; font-weight: 700;"
-        except Exception:
-            pass
-        return ""
-
-    styled = df_sum.style
-    if "Option Type" in df_sum.columns:
-        styled = styled.map(_opt_type_style, subset=["Option Type"])
-    if "Premium Filter" in df_sum.columns:
-        styled = styled.map(_range_style, subset=["Premium Filter"])
-    if "Net P&L" in df_sum.columns:
-        styled = styled.map(_pnl_style, subset=["Net P&L"])
-
-    st.dataframe(styled, use_container_width=True, hide_index=True)
+    st.dataframe(df_sum, use_container_width=True, hide_index=True)
 
 
 def render_v2_trade_log(df_trades: pd.DataFrame) -> None:
     if df_trades is None or df_trades.empty:
-        st.info("No trades generated for the selected date and filters.")
         return
-
-    def _pnl_style(val):
-        try:
-            v = float(val)
-            if v > 0:
-                return "color: #0CA66A; font-weight: 700;"
-            if v < 0:
-                return "color: #E53945; font-weight: 700;"
-        except Exception:
-            pass
-        return ""
-
-    def _status_style(val):
-        s = str(val)
-        if "TARGET" in s:
-            return "color: #0CA66A; font-weight: 700;"
-        if "SL" in s:
-            return "color: #E53945; font-weight: 700;"
-        return "color: #175CFF; font-weight: 600;"
-
-    styled = df_trades.style
-    if "Profit/Loss" in df_trades.columns:
-        styled = styled.map(_pnl_style, subset=["Profit/Loss"])
-    if "Order Status" in df_trades.columns:
-        styled = styled.map(_status_style, subset=["Order Status"])
-
-    st.dataframe(styled, use_container_width=True, hide_index=True)
-
-
-def render_bottom_banner() -> None:
-    st.markdown(
-        """
-        <div class="lq-bottom-banner">
-            <div class="lq-bot-brand">🦁 LEO QUANTA • ⛰️ SUNRISE TERMINAL</div>
-            <div class="lq-bot-pillars">Algo Trading &nbsp;|&nbsp; Discipline &nbsp;|&nbsp; Capital Protection</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.dataframe(df_trades, use_container_width=True, hide_index=True)
