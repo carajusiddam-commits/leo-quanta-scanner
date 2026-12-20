@@ -11,6 +11,7 @@ from dhan_client import (
     cached_prev_day_ohlc,
     fetch_fund_limits,
     cached_atm_strike,
+    cached_intraday_candles,
     fetch_single_strike,
     execute_entries_auto,
 )
@@ -81,7 +82,7 @@ with st.sidebar:
         st.success(f"Logged in as **{auth_user}**")
         st.caption(f"Dhan ID: `{dhan_client_id}`")
         if st.button("🔄 Refresh Live Data", use_container_width=True):
-            st.cache_data.clear()
+            cached_intraday_candles.clear()
             st.rerun()
         if st.button("Logout", use_container_width=True):
             st.session_state["auth_user"] = None
@@ -150,7 +151,7 @@ with t_col2:
     st.toggle("💸 Real Trade Mode (DhanHQ Live Orders)", key="v2_real_on", on_change=_on_v2_real)
 
 # =============================================================================
-# 4. LIVE DHANHQ DATA ONLY (FRESH DETERMINISTIC CALCULATION — NO DRIFT)
+# 4. LIVE DHANHQ DATA ONLY (FAST & DETERMINISTIC)
 # =============================================================================
 dhan = get_dhan_client(dhan_client_id, dhan_access_token)
 avail_bal, utilized_amt, sod_limit = fetch_fund_limits(dhan)
@@ -288,7 +289,7 @@ st.markdown(
 )
 
 # =============================================================================
-# 6. STRIKE SCANNER & TRADE LOG (CHARTS REMOVED)
+# 6. STRIKE SCANNER & TRADE LOG
 # =============================================================================
 if not df_sum.empty:
     st.markdown('<div class="v2-section"><span class="v2-section-title">🎯 Strike Scanner (Real NSE Data)</span><span class="v2-section-badge">COLOUR CODED</span></div>', unsafe_allow_html=True)
