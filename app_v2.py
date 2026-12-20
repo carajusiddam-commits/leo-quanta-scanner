@@ -55,13 +55,57 @@ def apply_base_theme(theme_mode: str) -> None:
             color: {text_main};
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
         }}
+
+        /* Deep Navy Sidebar */
         section[data-testid="stSidebar"] {{
             background: linear-gradient(180deg, #071937 0%, #0b244e 60%, #071630 100%) !important;
             border-right: 1px solid rgba(212, 175, 55, 0.25);
         }}
-        section[data-testid="stSidebar"] * {{
+        section[data-testid="stSidebar"] label,
+        section[data-testid="stSidebar"] .stMarkdown p,
+        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] label span {{
             color: #e2e8f0 !important;
         }}
+
+        /* Fix Sidebar Selectbox & Date Input Contrast */
+        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {{
+            background-color: #102a56 !important;
+            border: 1px solid rgba(255, 255, 255, 0.22) !important;
+            border-radius: 8px !important;
+        }}
+        section[data-testid="stSidebar"] div[data-baseweb="select"] span,
+        section[data-testid="stSidebar"] div[data-baseweb="select"] input,
+        section[data-testid="stSidebar"] div[data-baseweb="select"] svg {{
+            color: #ffffff !important;
+            fill: #ffffff !important;
+        }}
+        section[data-testid="stSidebar"] div[data-baseweb="input"] > div,
+        section[data-testid="stSidebar"] div[data-baseweb="input"] input {{
+            background-color: #102a56 !important;
+            color: #ffffff !important;
+            border-color: rgba(255, 255, 255, 0.22) !important;
+            border-radius: 8px !important;
+        }}
+        ul[data-baseweb="menu"] li {{
+            color: #0f172a !important;
+            background-color: #ffffff !important;
+        }}
+        ul[data-baseweb="menu"] li:hover {{
+            background-color: #e0e7ff !important;
+        }}
+
+        section[data-testid="stSidebar"] .stButton > button {{
+            background: rgba(255, 255, 255, 0.09) !important;
+            border: 1px solid rgba(255, 255, 255, 0.22) !important;
+            color: #ffffff !important;
+            border-radius: 10px !important;
+            font-weight: 600 !important;
+        }}
+        section[data-testid="stSidebar"] .stButton > button:hover {{
+            background: #1d4ed8 !important;
+            border-color: #e6c15c !important;
+        }}
+
         .v3-sb-brand {{
             background: rgba(255, 255, 255, 0.06);
             border: 1px solid rgba(212, 175, 55, 0.35);
@@ -302,7 +346,7 @@ def apply_base_theme(theme_mode: str) -> None:
 apply_base_theme(st.session_state["v2_theme"])
 
 # =============================================================================
-# 1. STEP 1: LEO QUANTA USER LOGIN & REGISTRATION (UNCHANGED BACKEND)
+# 1. STEP 1: LEO QUANTA USER LOGIN & REGISTRATION
 # =============================================================================
 active_user = require_user_id_password_login()
 
@@ -448,29 +492,6 @@ with st.sidebar:
     if "v3_auto_sl" not in st.session_state:
         st.session_state["v3_auto_sl"] = True
 
-    if nav_section == "⚙️ Scanner & ATM Settings":
-        st.session_state["v3_atm_mode"] = st.radio(
-            "ATM Selection",
-            ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"],
-            index=["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"].index(st.session_state["v3_atm_mode"]),
-        )
-        st.session_state["v3_manual_atm"] = st.number_input("Manual ATM Strike", value=int(st.session_state["v3_manual_atm"]), step=strike_step)
-    elif nav_section == "🎯 Strike Price Filter":
-        st.session_state["v3_price_min"] = st.number_input("Min 9:15 Price (₹)", value=int(st.session_state["v3_price_min"]), step=10)
-        st.session_state["v3_price_max"] = st.number_input("Max 9:15 Price (₹)", value=int(st.session_state["v3_price_max"]), step=10)
-        st.session_state["v3_filter_range"] = st.checkbox("Filter ONLY Selected Range", value=bool(st.session_state["v3_filter_range"]))
-        st.session_state["v3_num_sides"] = st.slider("Strikes Each Side (ATM ± N)", 1, 10, int(st.session_state["v3_num_sides"]))
-    elif nav_section == "📐 Trade Rules":
-        st.session_state["v3_risk"] = st.number_input("Risk Per Trade (₹)", value=int(st.session_state["v3_risk"]), step=500)
-        st.session_state["v3_target"] = st.number_input("Target Profit (₹)", value=int(st.session_state["v3_target"]), step=500)
-        st.session_state["v3_max_sweep"] = st.number_input("Max Sweep Depth (pts)", value=float(st.session_state["v3_max_sweep"]), step=1.0)
-        st.session_state["v3_min_buf"] = st.number_input("Min Buffer Above Pivot (pts)", value=float(st.session_state["v3_min_buf"]), step=0.5)
-        st.session_state["v3_auto_hide"] = st.checkbox("Auto-hide weak entries (<1%)", value=bool(st.session_state["v3_auto_hide"]))
-        st.session_state["v3_same_min_cap"] = st.checkbox("1 Entry Per Minute Cap", value=bool(st.session_state["v3_same_min_cap"]))
-        st.session_state["v3_expiry_cutoff"] = st.checkbox("Expiry Day: Block after 3:00 PM", value=bool(st.session_state["v3_expiry_cutoff"]))
-    elif nav_section == "🛡️ Safety Settings":
-        st.session_state["v3_auto_sl"] = st.checkbox("Auto-place SL order on Real Trade", value=bool(st.session_state["v3_auto_sl"]))
-
     if st.button("🔗 Update Dhan / Token", use_container_width=True):
         st.session_state["lq_force_dhan_page"] = True
         st.rerun()
@@ -545,7 +566,53 @@ with t_col2:
     st.toggle("💸 Real Trade Mode (DhanHQ Live Orders)", key="v2_real_on", on_change=_on_v2_real)
 
 # =============================================================================
-# 5. LIVE DASHBOARD PANEL (10s AUTO-REFRESH DURING MARKET HOURS)
+# 5. DEDICATED SIDEBAR SECTION VIEWS (WHEN NOT ON DASHBOARD)
+# =============================================================================
+if nav_section == "🔗 Session & Connection":
+    st.markdown('<div class="v3-section"><span class="v3-section-title">🔗 Session &amp; Connection</span></div>', unsafe_allow_html=True)
+    st.info(f"Logged-in User: **{active_user}** | Dhan Client ID: **`{dhan_client_id}`** | Proxy: `{proxy_url or 'Direct / None'}`")
+    if st.button("Open Dhan Connection Page", type="primary"):
+        st.session_state["lq_force_dhan_page"] = True
+        st.rerun()
+
+elif nav_section == "⚙️ Scanner & ATM Settings":
+    st.markdown('<div class="v3-section"><span class="v3-section-title">⚙️ Scanner &amp; ATM Settings</span></div>', unsafe_allow_html=True)
+    st.session_state["v3_atm_mode"] = st.radio(
+        "ATM Selection",
+        ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"],
+        index=["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"].index(st.session_state["v3_atm_mode"]),
+    )
+    st.session_state["v3_manual_atm"] = st.number_input("Manual ATM Strike", value=int(st.session_state["v3_manual_atm"]), step=strike_step)
+
+elif nav_section == "🎯 Strike Price Filter":
+    st.markdown('<div class="v3-section"><span class="v3-section-title">🎯 Strike Price Filter</span></div>', unsafe_allow_html=True)
+    st.session_state["v3_price_min"] = st.number_input("Min 9:15 Price (₹)", value=int(st.session_state["v3_price_min"]), step=10)
+    st.session_state["v3_price_max"] = st.number_input("Max 9:15 Price (₹)", value=int(st.session_state["v3_price_max"]), step=10)
+    st.session_state["v3_filter_range"] = st.checkbox("Filter ONLY Selected Range", value=bool(st.session_state["v3_filter_range"]))
+    st.session_state["v3_num_sides"] = st.slider("Strikes Each Side (ATM ± N)", 1, 10, int(st.session_state["v3_num_sides"]))
+
+elif nav_section == "📐 Trade Rules":
+    st.markdown('<div class="v3-section"><span class="v3-section-title">📐 Trade Rules</span></div>', unsafe_allow_html=True)
+    st.session_state["v3_risk"] = st.number_input("Risk Per Trade (₹)", value=int(st.session_state["v3_risk"]), step=500)
+    st.session_state["v3_target"] = st.number_input("Target Profit (₹)", value=int(st.session_state["v3_target"]), step=500)
+    st.session_state["v3_max_sweep"] = st.number_input("Max Sweep Depth (pts)", value=float(st.session_state["v3_max_sweep"]), step=1.0)
+    st.session_state["v3_min_buf"] = st.number_input("Min Buffer Above Pivot (pts)", value=float(st.session_state["v3_min_buf"]), step=0.5)
+    st.session_state["v3_auto_hide"] = st.checkbox("Auto-hide weak entries (<1%)", value=bool(st.session_state["v3_auto_hide"]))
+    st.session_state["v3_same_min_cap"] = st.checkbox("1 Entry Per Minute Cap", value=bool(st.session_state["v3_same_min_cap"]))
+    st.session_state["v3_expiry_cutoff"] = st.checkbox("Expiry Day: Block after 3:00 PM", value=bool(st.session_state["v3_expiry_cutoff"]))
+
+elif nav_section == "🛡️ Safety Settings":
+    st.markdown('<div class="v3-section"><span class="v3-section-title">🛡️ Safety Settings</span></div>', unsafe_allow_html=True)
+    st.session_state["v3_auto_sl"] = st.checkbox("Auto-place SL order on Real Trade", value=bool(st.session_state["v3_auto_sl"]))
+
+elif nav_section == "👤 Account & Plan":
+    st.markdown('<div class="v3-section"><span class="v3-section-title">👤 Account &amp; Plan</span></div>', unsafe_allow_html=True)
+    st.write(f"**User ID:** {active_user}")
+    st.write("**Plan:** LEO QUANTA")
+    st.write(f"**Dhan Client ID:** `{dhan_client_id}`")
+
+# =============================================================================
+# 6. LIVE DASHBOARD PANEL (10s AUTO-REFRESH DURING MARKET HOURS)
 # =============================================================================
 auto_interval = "10s" if market_open else None
 
@@ -802,4 +869,5 @@ def live_v3_panel():
         st.dataframe(df_trades, use_container_width=True, hide_index=True)
 
 
-live_v3_panel()
+if nav_section in ("📊 Dashboard", "📝 Paper Trade (Simulation)", "💸 Real Trade (Live Orders)", "📑 Reports & Logs"):
+    live_v3_panel()
