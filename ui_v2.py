@@ -1,126 +1,164 @@
+import base64
 import pandas as pd
 import streamlit as st
+
+_LION_SVG = """
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="maneGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#C2410C"/>
+    </linearGradient>
+    <linearGradient id="faceGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+  </defs>
+  <polygon points="60,6 76,16 96,14 102,34 114,48 106,68 110,88 92,98 80,114 60,108 40,114 28,98 10,88 14,68 6,48 18,34 24,14 44,16" fill="url(#maneGrad)" stroke="#78350F" stroke-width="2.5"/>
+  <ellipse cx="60" cy="64" rx="28" ry="31" fill="url(#faceGrad)" stroke="#78350F" stroke-width="2"/>
+  <circle cx="48" cy="57" r="4" fill="#1E1B4B"/>
+  <circle cx="72" cy="57" r="4" fill="#1E1B4B"/>
+  <circle cx="49" cy="56" r="1.4" fill="#FFFFFF"/>
+  <circle cx="73" cy="56" r="1.4" fill="#FFFFFF"/>
+  <polygon points="60,64 54,72 66,72" fill="#451A03"/>
+  <path d="M52,78 Q60,85 68,78" fill="none" stroke="#451A03" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
+""".strip()
+
+_FOOTER_SVG = """
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 170" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="skyGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="35%" stop-color="#3B82F6"/>
+      <stop offset="68%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+    <linearGradient id="mtnBack" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="170" fill="url(#skyGrad)"/>
+  <circle cx="960" cy="82" r="52" fill="#FEF08A" opacity="0.7"/>
+  <polygon points="0,170 210,75 430,170" fill="#1E293B" opacity="0.55"/>
+  <polygon points="640,170 920,58 1200,170" fill="url(#mtnBack)" opacity="0.7"/>
+  <polygon points="0,170 155,108 320,170" fill="#0F172A"/>
+  <polygon points="960,170 1125,95 1200,130 1200,170" fill="#0F172A"/>
+  <path d="M195,108 L215,96 L232,98 L244,86 L250,96 L246,105 L234,106 L230,115 L224,115 L226,106 L206,106 L202,115 L196,115 Z" fill="#090D16"/>
+  <path d="M244,86 Q254,84 256,94" fill="none" stroke="#090D16" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
+""".strip()
+
+_LION_URI = "data:image/svg+xml;base64," + base64.b64encode(_LION_SVG.encode("utf-8")).decode("ascii")
+_FOOTER_URI = "data:image/svg+xml;base64," + base64.b64encode(_FOOTER_SVG.encode("utf-8")).decode("ascii")
 
 
 def inject_v2_theme() -> None:
     st.markdown(
-        """
+        f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
 
-        div[data-testid="stToolbar"] { display: none !important; }
-        div[data-testid="stDecoration"] { display: none !important; }
-        div[data-testid="stStatusWidget"] { display: none !important; }
-        div[data-testid="stBottom"] { display: none !important; }
-        #MainMenu, footer { visibility: hidden; }
+        div[data-testid="stToolbar"] {{ display: none !important; }}
+        div[data-testid="stDecoration"] {{ display: none !important; }}
+        div[data-testid="stStatusWidget"] {{ display: none !important; }}
+        div[data-testid="stBottom"] {{ display: none !important; }}
+        #MainMenu, footer {{ visibility: hidden; }}
 
-        html, body, .stApp {
+        html, body, .stApp {{
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-            background-color: #F4F7FC !important;
+            background-color: #EEF3FA !important;
             color: #0F172A !important;
-        }
-        .block-container {
-            max-width: 1480px;
-            padding-top: 0.85rem !important;
-            padding-bottom: 1.8rem !important;
-        }
+        }}
+        .block-container {{
+            max-width: 1500px;
+            padding-top: 0.7rem !important;
+            padding-bottom: 1.5rem !important;
+        }}
 
         /* Sidebar */
-        section[data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #091E4E 0%, #061436 55%, #030A1C 100%) !important;
+        section[data-testid="stSidebar"] {{
+            background: linear-gradient(180deg, #071944 0%, #051233 58%, #030B20 100%) !important;
             border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
-        }
+            width: 245px !important;
+        }}
         section[data-testid="stSidebar"] .stMarkdown p,
         section[data-testid="stSidebar"] label,
-        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] label span {
+        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] label span {{
             color: #CBD5E1 !important;
-            font-size: 0.86rem;
-            font-weight: 500;
-        }
-        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] {
-            gap: 4px;
-        }
-        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label {
-            border-radius: 10px;
-            padding: 8px 12px;
-            margin: 1px 0;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }}
+        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] {{
+            gap: 5px;
+        }}
+        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label {{
+            border-radius: 11px;
+            padding: 9px 14px;
             border: 1px solid transparent;
             transition: all 0.15s ease;
-        }
-        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label:hover {
+        }}
+        section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label:hover {{
             background: rgba(255, 255, 255, 0.08);
             color: #FFFFFF !important;
-        }
-        section[data-testid="stSidebar"] .stExpander {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.09);
-            border-radius: 10px;
-            margin-top: 8px;
-        }
-        section[data-testid="stSidebar"] .stExpander summary {
-            color: #E2E8F0 !important;
-            font-weight: 600;
-            font-size: 0.84rem;
-        }
-        section[data-testid="stSidebar"] .stButton > button {
+        }}
+        section[data-testid="stSidebar"] .stButton > button {{
             background: rgba(255, 255, 255, 0.08) !important;
-            color: #FFFFFF !important;
+            color: #E2E8F0 !important;
             border: 1px solid rgba(255, 255, 255, 0.14) !important;
             border-radius: 9px !important;
+            font-size: 0.8rem !important;
             font-weight: 600 !important;
-        }
-        section[data-testid="stSidebar"] .stButton > button:hover {
+        }}
+        section[data-testid="stSidebar"] .stButton > button:hover {{
             background: #2563EB !important;
-            border-color: #3B82F6 !important;
-        }
+            color: #FFFFFF !important;
+        }}
 
-        .lq-sb-top {
+        .lq-sb-brand {{
             text-align: center;
-            padding: 6px 8px 12px 8px;
+            padding: 4px 6px 12px 6px;
             border-bottom: 1px solid rgba(255, 255, 255, 0.1);
             margin-bottom: 10px;
-        }
-        .lq-sb-lion {
-            width: 58px;
-            height: 58px;
+        }}
+        .lq-sb-lion-img {{
+            width: 68px;
+            height: 68px;
+            object-fit: contain;
+            display: block;
             margin: 0 auto 6px auto;
-            border-radius: 16px;
-            background: linear-gradient(135deg, #F59E0B 0%, #EA580C 50%, #2563EB 100%);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 30px;
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
-        }
-        .lq-sb-title {
-            font-size: 1.05rem;
-            font-weight: 800;
+            filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+        }}
+        .lq-sb-name {{
+            font-size: 1.08rem;
+            font-weight: 900;
             color: #FFFFFF;
             letter-spacing: 0.02em;
-        }
-        .lq-sb-sub {
-            font-size: 0.66rem;
-            font-weight: 700;
-            letter-spacing: 0.09em;
-            color: #93C5FD;
-            text-transform: uppercase;
+            line-height: 1.15;
+        }}
+        .lq-sb-sub {{
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: #CBD5E1;
             margin-top: 2px;
-        }
-        .lq-sb-user {
-            margin-top: 14px;
-            padding: 12px;
+        }}
+        .lq-sb-profile {{
+            margin-top: 16px;
+            padding: 11px 12px;
             border-radius: 14px;
-            background: rgba(255, 255, 255, 0.07);
+            background: rgba(255, 255, 255, 0.06);
             border: 1px solid rgba(255, 255, 255, 0.12);
             display: flex;
             align-items: center;
             gap: 10px;
-        }
-        .lq-sb-avatar {
+        }}
+        .lq-sb-badge {{
             width: 38px;
             height: 38px;
             border-radius: 10px;
-            background: linear-gradient(135deg, #2563EB, #7C3AED);
+            background: #1D4ED8;
             color: #FFFFFF;
             font-weight: 800;
             font-size: 0.85rem;
@@ -128,137 +166,127 @@ def inject_v2_theme() -> None:
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-        }
-        .lq-sb-uname { font-size: 0.86rem; font-weight: 700; color: #FFFFFF; }
-        .lq-sb-plan { font-size: 0.72rem; font-weight: 600; color: #FBBF24; }
-        .lq-sb-ver {
+        }}
+        .lq-sb-user {{ font-size: 0.86rem; font-weight: 700; color: #FFFFFF; line-height: 1.2; }}
+        .lq-sb-role {{ font-size: 0.72rem; font-weight: 700; color: #FBBF24; margin-top: 2px; }}
+        .lq-sb-ver {{
             text-align: center;
-            font-size: 0.7rem;
-            color: #64748B;
-            margin-top: 10px;
-        }
+            font-size: 0.72rem;
+            color: #94A3B8;
+            margin-top: 8px;
+        }}
 
-        /* Top Bar */
-        .lq-topbar {
+        /* Header */
+        .lq-hdr {{
             background: #FFFFFF;
             border: 1px solid #E2E8F0;
             border-radius: 16px;
-            padding: 12px 18px;
+            padding: 10px 18px;
             box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
-            gap: 12px;
-            margin-bottom: 10px;
-        }
-        .lq-tb-left { display: flex; align-items: center; gap: 12px; }
-        .lq-tb-logo {
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, #1D4ED8 0%, #F59E0B 100%);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 24px;
-        }
-        .lq-tb-h1 {
-            font-size: 1.35rem;
-            font-weight: 800;
-            color: #0F172A;
-            margin: 0;
-            line-height: 1.15;
-        }
-        .lq-tb-sub {
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            color: #2563EB;
-            margin-top: 2px;
-        }
-        .lq-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .lq-pill {
-            padding: 5px 12px;
-            border-radius: 999px;
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.03em;
-        }
-        .pill-run { background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; }
-        .pill-stop { background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; }
-        .pill-conn { background: #D1FAE5; color: #047857; border: 1px solid #6EE7B7; }
-        .pill-disc { background: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5; }
-        .pill-closed { background: #FFE4E6; color: #BE123C; border: 1px solid #FDA4AF; }
-        .pill-open { background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; }
-
-        /* Discipline Strip */
-        .lq-strip {
-            background: linear-gradient(90deg, #E8EEFF 0%, #F1EAFE 65%, #F8FAFC 100%);
-            border: 1px solid #DBEAFE;
-            border-radius: 14px;
-            padding: 6px 16px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
             gap: 10px;
-            margin-bottom: 12px;
-        }
-        .lq-strip-badge {
-            background: linear-gradient(90deg, #1D4ED8 0%, #4338CA 100%);
-            color: #FFFFFF;
-            font-size: 0.74rem;
-            font-weight: 800;
-            letter-spacing: 0.05em;
-            padding: 6px 14px;
+            margin-bottom: 10px;
+        }}
+        .lq-hdr-left {{ display: flex; align-items: center; gap: 11px; }}
+        .lq-hdr-lion {{ width: 42px; height: 42px; object-fit: contain; }}
+        .lq-hdr-title {{ font-size: 1.35rem; font-weight: 900; color: #0F172A; margin: 0; line-height: 1.1; }}
+        .lq-hdr-sub {{ font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em; color: #2563EB; margin-top: 2px; }}
+        .lq-hdr-right {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+        .lq-chip {{
+            padding: 6px 13px;
             border-radius: 999px;
-        }
-        .lq-strip-quote {
+            font-size: 0.73rem;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+        }}
+        .ch-green {{ background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; }}
+        .ch-mint {{ background: #D1FAE5; color: #047857; border: 1px solid #6EE7B7; }}
+        .ch-rose {{ background: #FFE4E6; color: #BE123C; border: 1px solid #FDA4AF; }}
+        .ch-amber {{ background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; }}
+
+        /* Motto Banner */
+        .lq-motto {{
+            background: #E8EFFC;
+            border: 1px solid #D5E2FA;
+            border-radius: 999px;
+            padding: 4px 18px 4px 4px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }}
+        .lq-motto-pill {{
+            background: linear-gradient(90deg, #2563EB 0%, #1D4ED8 100%);
+            color: #FFFFFF;
+            font-size: 0.76rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            padding: 7px 18px;
+            border-radius: 999px;
+        }}
+        .lq-motto-quote {{
             font-size: 0.82rem;
             font-style: italic;
             color: #334155;
-        }
+            font-weight: 500;
+        }}
 
-        /* Mode Switch Bar */
-        .lq-modes {
-            background: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-radius: 14px;
-            padding: 10px 16px;
+        /* Segmented Mode Pills */
+        .lq-mode-wrap {{
+            display: flex;
+            justify-content: center;
             margin-bottom: 12px;
-        }
+        }}
+        div[data-testid="stRadio"] > div[role="radiogroup"]:not([aria-label="Navigation"]) {{
+            background: #FFFFFF;
+            border: 1px solid #DCE5F2;
+            border-radius: 999px;
+            padding: 4px;
+            display: inline-flex;
+            gap: 4px;
+            box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+        }}
+        div[data-testid="stRadio"] > div[role="radiogroup"]:not([aria-label="Navigation"]) > label {{
+            border-radius: 999px !important;
+            padding: 6px 18px !important;
+            margin: 0 !important;
+            font-weight: 700 !important;
+            font-size: 0.84rem !important;
+            color: #1E293B !important;
+        }}
 
-        /* 3 Capital Gradient Cards */
-        .lq-cap-grid {
+        /* 3 Capital Cards */
+        .lq-cap3 {{
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 12px;
+            gap: 14px;
             margin-bottom: 12px;
-        }
-        .lq-cap-card {
+        }}
+        .lq-cbox {{
             border-radius: 16px;
-            padding: 15px 18px;
+            padding: 15px 20px;
             display: flex;
             align-items: center;
             gap: 14px;
-            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
-        }
-        .cap-blue {
-            background: linear-gradient(125deg, #2563EB 0%, #1D4ED8 100%);
-            color: #FFFFFF;
-        }
-        .cap-purple {
-            background: linear-gradient(125deg, #F3E8FF 0%, #E9D5FF 100%);
-            border: 1px solid #D8B4FE;
-            color: #1E1B4B;
-        }
-        .cap-amber {
-            background: linear-gradient(125deg, #FEF3C7 0%, #FDE68A 100%);
-            border: 1px solid #FCD34D;
-            color: #451A03;
-        }
-        .lq-cap-ico {
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
+        }}
+        .cbox-blue {{
+            background: linear-gradient(120deg, #E0ECFF 0%, #C7DCFF 100%);
+            border: 1px solid #B6D2FF;
+        }}
+        .cbox-violet {{
+            background: linear-gradient(120deg, #EFE7FF 0%, #E1D4FF 100%);
+            border: 1px solid #D3C1FF;
+        }}
+        .cbox-peach {{
+            background: linear-gradient(120deg, #FFF0DC 0%, #FFE1BD 100%);
+            border: 1px solid #F8CFA0;
+        }}
+        .lq-cico {{
             width: 44px;
             height: 44px;
             border-radius: 12px;
@@ -267,170 +295,174 @@ def inject_v2_theme() -> None:
             justify-content: center;
             font-size: 20px;
             font-weight: 800;
+            color: #FFFFFF;
             flex-shrink: 0;
-        }
-        .cap-blue .lq-cap-ico { background: rgba(255, 255, 255, 0.2); color: #FFFFFF; }
-        .cap-purple .lq-cap-ico { background: #A855F7; color: #FFFFFF; }
-        .cap-amber .lq-cap-ico { background: #F59E0B; color: #FFFFFF; }
-        .lq-cap-lbl { font-size: 0.78rem; font-weight: 700; opacity: 0.92; }
-        .lq-cap-num { font-size: 1.5rem; font-weight: 800; margin-top: 2px; }
+        }}
+        .cico-blue {{ background: #2563EB; }}
+        .cico-violet {{ background: #9333EA; }}
+        .cico-peach {{ background: #F59E0B; }}
+        .lq-clbl {{ font-size: 0.78rem; font-weight: 700; color: #334155; }}
+        .lq-cval {{ font-size: 1.55rem; font-weight: 900; color: #0F172A; margin-top: 2px; }}
 
-        /* 6 KPI Cards */
-        .lq-kpi6 {
-            display: grid;
-            grid-template-columns: repeat(6, minmax(0, 1fr));
-            gap: 10px;
-            margin-bottom: 14px;
-        }
-        .lq-kpi6-card {
+        /* 5 Inline Stats Bar */
+        .lq-stats5 {{
             background: #FFFFFF;
             border: 1px solid #E2E8F0;
-            border-radius: 14px;
-            padding: 12px 12px;
-            text-align: center;
-            box-shadow: 0 3px 12px rgba(15, 23, 42, 0.03);
-        }
-        .lq-kpi6-top {
-            font-size: 0.72rem;
-            font-weight: 700;
-            color: #475569;
-            margin-bottom: 6px;
-        }
-        .lq-kpi6-val {
-            font-size: 1.25rem;
-            font-weight: 800;
-            color: #0F172A;
-        }
-        .c-blue { color: #2563EB !important; }
-        .c-green { color: #16A34A !important; }
-        .c-red { color: #DC2626 !important; }
-        .c-amber { color: #D97706 !important; }
-        .c-indigo { color: #4F46E5 !important; }
+            border-radius: 16px;
+            padding: 12px 22px;
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 12px;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+            margin-bottom: 14px;
+        }}
+        .lq-sitem {{
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }}
+        .lq-sico {{ font-size: 22px; line-height: 1; }}
+        .lq-slbl {{ font-size: 0.72rem; font-weight: 700; color: #64748B; }}
+        .lq-sval {{ font-size: 1.25rem; font-weight: 900; line-height: 1.15; margin-top: 1px; }}
+        .sv-blue {{ color: #2563EB; }}
+        .sv-green {{ color: #16A34A; }}
+        .sv-red {{ color: #DC2626; }}
+        .sv-gold {{ color: #EAB308; }}
 
         /* Cards */
-        .lq-card {
+        .lq-card {{
             background: #FFFFFF;
             border: 1px solid #E2E8F0;
             border-radius: 16px;
             padding: 16px 18px;
             box-shadow: 0 5px 18px rgba(15, 23, 42, 0.04);
             margin-bottom: 14px;
-        }
-        .lq-card-hdr {
+        }}
+        .lq-card-top {{
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
             gap: 8px;
             margin-bottom: 12px;
-        }
-        .lq-card-title {
-            font-size: 1rem;
-            font-weight: 800;
-            color: #0F172A;
-            margin: 0;
-        }
-        .lq-live-pill {
+        }}
+        .lq-ctitle {{ font-size: 1rem; font-weight: 800; color: #0F172A; margin: 0; }}
+        .lq-scan-live {{
             background: #DCFCE7;
             color: #15803D;
             border: 1px solid #86EFAC;
             border-radius: 999px;
-            padding: 4px 11px;
+            padding: 4px 12px;
             font-size: 0.7rem;
             font-weight: 800;
-        }
-        .lq-upd-txt { font-size: 0.76rem; color: #64748B; font-weight: 600; }
+        }}
+        .lq-upd {{ font-size: 0.76rem; font-weight: 600; color: #64748B; }}
 
-        /* Right Rail Spot Card */
-        .lq-spot-price { font-size: 1.85rem; font-weight: 800; color: #0F172A; line-height: 1.1; }
-        .lq-spot-chg { font-size: 0.85rem; font-weight: 700; color: #16A34A; margin-top: 4px; }
-        .lq-hl-bar {
-            display: flex;
-            justify-content: space-between;
-            background: #F0FDF4;
-            border: 1px solid #BBF7D0;
-            border-radius: 9px;
-            padding: 7px 12px;
-            font-size: 0.76rem;
-            font-weight: 700;
-            color: #166534;
-            margin-top: 10px;
-        }
-
-        /* Right Rail Blue-Header Cards */
-        .lq-side-box {
+        /* Right Rail Cards */
+        .lq-rcard {{
             background: #FFFFFF;
             border: 1px solid #E2E8F0;
             border-radius: 16px;
             overflow: hidden;
             box-shadow: 0 5px 18px rgba(15, 23, 42, 0.04);
             margin-bottom: 14px;
-        }
-        .lq-side-hdr {
+        }}
+        .lq-rhdr {{
             background: linear-gradient(90deg, #1D4ED8 0%, #2563EB 100%);
             color: #FFFFFF;
             padding: 11px 16px;
-            font-size: 0.9rem;
+            font-size: 0.92rem;
             font-weight: 800;
-        }
-        .lq-side-body { padding: 12px 16px; }
-        .lq-perf-row {
+        }}
+        .lq-rbody {{ padding: 12px 16px; }}
+        .lq-rrow {{
             display: flex;
             justify-content: space-between;
             align-items: center;
             padding: 9px 10px;
             border-radius: 10px;
-            margin-bottom: 6px;
-            font-size: 0.84rem;
+            font-size: 0.85rem;
             font-weight: 600;
-        }
-        .lq-perf-tot {
+            color: #1E293B;
+        }}
+        .lq-rtot {{
             background: #DCFCE7;
             color: #166534;
             font-weight: 800;
-        }
-        .lq-perf-badge-pos {
+            margin-top: 4px;
+        }}
+        .lq-rpill-g {{
             background: #DCFCE7;
             color: #15803D;
             padding: 3px 9px;
             border-radius: 8px;
+            font-size: 0.78rem;
             font-weight: 800;
-            font-size: 0.8rem;
-        }
-        .lq-active-pill {
+        }}
+        .lq-rpill-b {{
             background: #DBEAFE;
             color: #1D4ED8;
             padding: 3px 10px;
             border-radius: 999px;
             font-size: 0.7rem;
             font-weight: 800;
-        }
+        }}
 
-        /* Bottom Banner */
-        .lq-footer-hero {
+        /* Bottom Banner with Lion & Mountain Landscape */
+        .lq-bot-hero {{
             position: relative;
+            height: 112px;
             border-radius: 18px;
-            padding: 24px 28px;
-            background: linear-gradient(95deg, #1E1B4B 0%, #312E81 35%, #D97706 80%, #F59E0B 100%);
-            color: #FFFFFF;
-            text-align: center;
+            overflow: hidden;
             box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
-            margin-top: 8px;
-        }
-        .lq-fh-title { font-size: 1.45rem; font-weight: 900; letter-spacing: 0.02em; }
-        .lq-fh-sub { font-size: 0.88rem; font-weight: 600; color: #FEF3C7; margin-top: 4px; }
+            margin-top: 6px;
+        }}
+        .lq-bot-hero img {{
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }}
+        .lq-bot-overlay {{
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            background: rgba(15, 23, 42, 0.22);
+        }}
+        .lq-bot-h1 {{
+            font-size: 1.55rem;
+            font-weight: 900;
+            color: #0F172A;
+            text-shadow: 0 1px 10px rgba(255, 255, 255, 0.75);
+            line-height: 1.1;
+        }}
+        .lq-bot-sub {{
+            font-size: 0.86rem;
+            font-weight: 800;
+            color: #FFFFFF;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+            margin-top: 4px;
+        }}
 
-        @media (max-width: 1150px) {
-            .lq-kpi6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        }
-        @media (max-width: 768px) {
-            .lq-cap-grid { grid-template-columns: 1fr; }
-            .lq-kpi6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
+        @media (max-width: 1100px) {{
+            .lq-stats5 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+        }}
+        @media (max-width: 768px) {{
+            .lq-cap3 {{ grid-template-columns: 1fr; }}
+            .lq-stats5 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+        }}
         </style>
         """,
         unsafe_allow_html=True,
     )
+
+
+def get_lion_data_uri() -> str:
+    return _LION_URI
 
 
 def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int) -> None:
@@ -438,44 +470,31 @@ def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int)
         st.info("No strikes matched the current filter.")
         return
 
-    def _style_type(val):
+    def _type_style(val):
         if val == "CE":
             return "background-color: #DCFCE7; color: #15803D; font-weight: 700;"
         if val == "PE":
             return "background-color: #FEE2E2; color: #B91C1C; font-weight: 700;"
         return ""
 
-    def _style_tag(val):
+    def _tag_style(val):
         s = str(val)
         if "ATM" in s:
             return "background-color: #FEF3C7; color: #B45309; font-weight: 700;"
-        return "background-color: #E0E7FF; color: #3730A3; font-weight: 700;"
+        return "background-color: #FFE4E6; color: #BE123C; font-weight: 700;"
 
-    def _style_filter(val):
+    def _status_style(val):
         if "IN RANGE" in str(val):
             return "background-color: #DCFCE7; color: #15803D; font-weight: 700;"
         return "color: #64748B;"
 
-    def _style_pnl(val):
-        try:
-            v = float(val)
-            if v > 0:
-                return "color: #15803D; font-weight: 700;"
-            if v < 0:
-                return "color: #DC2626; font-weight: 700;"
-        except Exception:
-            pass
-        return ""
-
     styled = df_sum.style
-    if "Option Type" in df_sum.columns:
-        styled = styled.map(_style_type, subset=["Option Type"])
-    if "Tag" in df_sum.columns:
-        styled = styled.map(_style_tag, subset=["Tag"])
-    if "Premium Filter" in df_sum.columns:
-        styled = styled.map(_style_filter, subset=["Premium Filter"])
-    if "Net P&L" in df_sum.columns:
-        styled = styled.map(_style_pnl, subset=["Net P&L"])
+    if "TYPE" in df_sum.columns:
+        styled = styled.map(_type_style, subset=["TYPE"])
+    if "TAG" in df_sum.columns:
+        styled = styled.map(_tag_style, subset=["TAG"])
+    if "STATUS" in df_sum.columns:
+        styled = styled.map(_status_style, subset=["STATUS"])
 
     st.dataframe(styled, use_container_width=True, hide_index=True)
 
@@ -489,10 +508,13 @@ def render_v2_trade_log(df_trades: pd.DataFrame) -> None:
 
 def render_bottom_banner() -> None:
     st.markdown(
-        """
-        <div class="lq-footer-hero">
-            <div class="lq-fh-title">🦁 LEO QUANTA ⚡</div>
-            <div class="lq-fh-sub">Algo Trading &nbsp;|&nbsp; Discipline &nbsp;|&nbsp; Capital Protection</div>
+        f"""
+        <div class="lq-bot-hero">
+            <img src="{_FOOTER_URI}" alt="Leo Quanta Banner"/>
+            <div class="lq-bot-overlay">
+                <div class="lq-bot-h1">LEO QUANTA ⚡</div>
+                <div class="lq-bot-sub">Algo Trading &nbsp;|&nbsp; Discipline &nbsp;|&nbsp; Capital Protection</div>
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
