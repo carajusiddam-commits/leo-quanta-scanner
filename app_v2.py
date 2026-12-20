@@ -60,11 +60,11 @@ def is_nse_market_open() -> bool:
 
 def apply_trailing_profit_ladder(trades_df: pd.DataFrame, df_candles_map: dict, active_mode: str, dhan, auto_sl_live: bool) -> pd.DataFrame:
     """
-    Applies the LEO QUANTA Dynamic Profit Ladder:
+    LEO QUANTA Dynamic Profit Ladder:
+    - Below ₹7,500      -> Initial SL and Target stay FIXED
     - Profit >= ₹7,500  -> Lock SL at +₹3,000 profit
     - Profit >= ₹9,500  -> Lock SL at +₹9,000 profit, expand Target to ₹12,000
     - Profit >= ₹11,500 -> Lock SL at +₹10,000 profit, expand Target to ₹15,000
-    Also tracks live open positions on Real Trade mode to show current trailing levels.
     """
     if trades_df.empty:
         return trades_df
@@ -136,7 +136,6 @@ def apply_trailing_profit_ladder(trades_df: pd.DataFrame, df_candles_map: dict, 
                         hit_exit = True
                         break
 
-            # If in Stage >= 1 and still open, show locked trailing profit floor
             if stage >= 1 and not hit_exit and status == "OPEN AT EOD":
                 new_pnl = round((float(sub.iloc[-1]["close"]) - entry_px) * qty, 0)
 
