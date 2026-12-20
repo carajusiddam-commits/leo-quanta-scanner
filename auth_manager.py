@@ -1,219 +1,365 @@
 import hashlib
-import os
-import sqlite3
-from datetime import datetime
-import requests
+import json
+from pathlib import Path
 import streamlit as st
 
-DB_PATH = "leo_quanta_users.db"
+_USERS_FILE = Path(".leo_quanta_users.json")
 
 
-def _init_db():
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute(
-        """
-        CREATE TABLE IF NOT EXISTS users (
-            username TEXT PRIMARY KEY,
-            password_hash TEXT NOT NULL,
-            dhan_client_id TEXT,
-            dhan_access_token TEXT,
-            updated_at TEXT
-        )
-        """
-    )
-    conn.commit()
-    conn.close()
+def _hash_password(password: str, salt: str = "leo_quanta_v2") -> str:
+    return hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
 
 
-def _hash_password(password: str, salt: str = None) -> str:
-    if salt is None:
-        salt = os.urandom(16).hex()
-    pwd_hash = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), bytes.fromhex(salt), 100_000
-    ).hex()
-    return f"{salt}${pwd_hash}"
+def _load_users() -> dict:
+    if _USERS_FILE.exists():
+        try:
+            data = json.loads(_USERS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
 
 
-def _verify_password(password: str, stored_value: str) -> bool:
+def _save_users(users: dict) -> None:
     try:
-        salt, _ = stored_value.split("$", 1)
-        return _hash_password(password, salt) == stored_value
+        _USERS_FILE.write_text(json.dumps(users, indent=2), encoding="utf-8")
     except Exception:
-        return False
+        pass
 
 
-def register_user(username: str, password: str, dhan_client_id: str, dhan_access_token: str) -> tuple[bool, str]:
-    _init_db()
-    username = username.strip()
-    if not username or not password:
-        return False, "User ID and Password are required."
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    try:
-        c.execute(
-            "INSERT INTO users (username, password_hash, dhan_client_id, dhan_access_token, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (
-                username,
-                _hash_password(password),
-                dhan_client_id.strip(),
-                dhan_access_token.strip(),
-                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            ),
-        )
-        conn.commit()
-        return True, "Registration successful! You can now log in."
-    except sqlite3.IntegrityError:
-        return False, "This User ID is already registered. Please log in."
-    finally:
-        conn.close()
-
-
-def login_user(username: str, password: str) -> tuple[bool, dict | None]:
-    _init_db()
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute(
-        "SELECT username, password_hash, dhan_client_id, dhan_access_token, updated_at FROM users WHERE username = ?",
-        (username.strip(),),
-    )
-    row = c.fetchone()
-    conn.close()
-    if row and _verify_password(password, row[1]):
-        return True, {
-            "username": row[0],
-            "dhan_client_id": row[2] or "",
-            "dhan_access_token": row[3] or "",
-            "updated_at": row[4] or "",
+def _inject_welcome_css() -> None:
+    st.markdown(
+        """
+        <style>
+        .stApp {
+            background-color: #F8FAFC !important;
+            color: #0F172A !important;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         }
-    return False, None
+        section[data-testid="stSidebar"] {
+            display: none !important;
+        }
+        .block-container {
+            max-width: 1220px !important;
+            padding-top: 2.2rem !important;
+            padding-bottom: 1.5rem !important;
+        }
 
+        /* Left Deep Navy Hero Card */
+        .lq-hero-card {
+            background: linear-gradient(160deg, #071E4D 0%, #051638 65%, #09245C 100%);
+            border-radius: 22px;
+            padding: 36px 34px;
+            color: #FFFFFF;
+            box-shadow: 0 20px 45px rgba(7, 27, 73, 0.16);
+            min-height: 490px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .lq-suite-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 999px;
+            padding: 7px 14px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: #E2E8F0;
+            margin-bottom: 24px;
+        }
+        .lq-suite-bolt {
+            color: #F59E0B;
+        }
+        .lq-hero-h1 {
+            font-size: 38px;
+            font-weight: 900;
+            line-height: 1.12;
+            letter-spacing: -0.02em;
+            color: #FFFFFF;
+            margin: 0;
+        }
+        .lq-hero-h1-gold {
+            font-size: 38px;
+            font-weight: 900;
+            line-height: 1.12;
+            letter-spacing: -0.02em;
+            color: #F4B942;
+            margin: 4px 0 16px 0;
+        }
+        .lq-hero-desc {
+            font-size: 15px;
+            color: #CBD5E1;
+            margin-bottom: 24px;
+            line-height: 1.5;
+        }
+        .lq-signal-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 26px;
+        }
+        .lq-sig-pill {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 999px;
+            padding: 8px 14px;
+            font-size: 12px;
+            color: #E2E8F0;
+        }
+        .lq-bull { color: #34D399; font-weight: 700; }
+        .lq-bear { color: #FB7185; font-weight: 700; }
 
-def update_dhan_token(username: str, dhan_client_id: str, dhan_access_token: str):
-    _init_db()
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute(
-        "UPDATE users SET dhan_client_id = ?, dhan_access_token = ?, updated_at = ? WHERE username = ?",
-        (
-            dhan_client_id.strip(),
-            dhan_access_token.strip(),
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            username.strip(),
-        ),
+        .lq-prin-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+        }
+        .lq-prin-card {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            border-radius: 14px;
+            padding: 14px 14px;
+        }
+        .lq-prin-num {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: #F4B942;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+        .lq-prin-txt {
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #FFFFFF;
+        }
+
+        /* Right Auth Top Header */
+        .lq-auth-top {
+            background: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-radius: 18px;
+            padding: 24px 26px 20px 26px;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.04);
+            margin-bottom: 14px;
+        }
+        .lq-auth-top-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+        }
+        .lq-auth-brand {
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            color: #1E293B;
+        }
+        .lq-secure-badge {
+            background: #EFF6FF;
+            color: #2563EB;
+            border: 1px solid #DBEAFE;
+            border-radius: 999px;
+            padding: 4px 11px;
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+        }
+        .lq-welcome-h {
+            font-size: 28px;
+            font-weight: 800;
+            color: #0F172A;
+            margin: 0 0 4px 0;
+        }
+        .lq-welcome-sub {
+            font-size: 13.5px;
+            color: #64748B;
+            margin: 0;
+        }
+
+        /* Submit button styling */
+        div[data-testid="stFormSubmitButton"] > button {
+            background: linear-gradient(90deg, #071E4D 0%, #0F3B8C 100%) !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 10px !important;
+            height: 46px !important;
+            font-weight: 700 !important;
+            letter-spacing: 0.06em !important;
+            margin-top: 8px;
+        }
+        div[data-testid="stFormSubmitButton"] > button:hover {
+            background: linear-gradient(90deg, #0A2A6B 0%, #175CFF 100%) !important;
+        }
+
+        /* Footer */
+        .lq-login-footer {
+            text-align: center;
+            margin-top: 28px;
+            padding-top: 14px;
+            border-top: 1px solid #E2E8F0;
+            color: #64748B;
+            font-size: 11.5px;
+        }
+        .lq-login-footer-top {
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            color: #1E293B;
+            margin-bottom: 4px;
+        }
+
+        @media (max-width: 768px) {
+            .lq-prin-grid { grid-template-columns: 1fr; }
+            .lq-hero-h1, .lq-hero-h1-gold { font-size: 28px; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
     )
-    conn.commit()
-    conn.close()
 
 
-def is_dhan_token_valid(access_token: str) -> bool:
-    """Checks DhanHQ v2 /profile endpoint to confirm the 24-hour Access Token is active."""
-    if not access_token or not access_token.strip():
-        return False
-    try:
-        r = requests.get(
-            "https://api.dhan.co/v2/profile",
-            headers={"access-token": access_token.strip()},
-            timeout=6,
-        )
-        return r.status_code == 200
-    except Exception:
-        return False
+def render_welcome_login_page() -> str | None:
+    _inject_welcome_css()
 
+    if st.session_state.get("auth_user"):
+        return str(st.session_state["auth_user"])
 
-def require_login_and_token() -> tuple[str, str, str]:
-    """
-    Runs before the main app loads.
-    Returns (username, dhan_client_id, dhan_access_token) once authenticated with a valid token.
-    """
-    _init_db()
+    users = _load_users()
+    if not users:
+        # Seed a default local user record if no local users file exists yet
+        users["siddamraju1"] = {
+            "password_hash": _hash_password("leoquanta"),
+            "keep_session": True,
+        }
+        _save_users(users)
 
-    if "auth_user" not in st.session_state:
-        st.session_state["auth_user"] = None
-    if "auth_dhan_id" not in st.session_state:
-        st.session_state["auth_dhan_id"] = ""
-    if "auth_dhan_token" not in st.session_state:
-        st.session_state["auth_dhan_token"] = ""
-    if "token_verified" not in st.session_state:
-        st.session_state["token_verified"] = False
+    left_col, right_col = st.columns([1.05, 1.0], gap="large")
 
-    # 1. LOGIN / NEW REGISTRATION GATE
-    if not st.session_state["auth_user"]:
+    with left_col:
         st.markdown(
             """
-            <div style="text-align:center; padding: 1.5rem 0 0.5rem 0;">
-                <h1 style="margin-bottom:0.2rem;">LEO QUANTA ⚡</h1>
-                <p style="color:#94A3B8; margin-top:0;">Secure Login — DhanHQ Auto-Trading Bot</p>
+            <div class="lq-hero-card">
+                <div>
+                    <div class="lq-suite-pill">
+                        <span class="lq-suite-bolt">⚡</span>
+                        <span>LEO QUANTA • INSTITUTIONAL ALGO SUITE</span>
+                    </div>
+                    <div class="lq-hero-h1">TRADE SMARTER.</div>
+                    <div class="lq-hero-h1-gold">TRADE WITH DISCIPLINE.</div>
+                    <div class="lq-hero-desc">
+                        Intelligent Trading. Automated Execution. Capital Protection.
+                    </div>
+                    <div class="lq-signal-row">
+                        <div class="lq-sig-pill"><span class="lq-bull">▲ BULL BREAKOUT</span> • Precision Momentum</div>
+                        <div class="lq-sig-pill"><span class="lq-bear">▼ BEAR REJECTION</span> • Risk-Controlled Exits</div>
+                    </div>
+                </div>
+                <div class="lq-prin-grid">
+                    <div class="lq-prin-card">
+                        <div class="lq-prin-num">PRINCIPLE 01</div>
+                        <div class="lq-prin-txt">Trade Less.</div>
+                    </div>
+                    <div class="lq-prin-card">
+                        <div class="lq-prin-num">PRINCIPLE 02</div>
+                        <div class="lq-prin-txt">Wait More.</div>
+                    </div>
+                    <div class="lq-prin-card">
+                        <div class="lq-prin-num">PRINCIPLE 03</div>
+                        <div class="lq-prin-txt">Protect Capital.</div>
+                    </div>
+                </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        col_l, col_mid, col_r = st.columns([1, 1.6, 1])
-        with col_mid:
-            tab_login, tab_reg = st.tabs(["🔐 Login", "📝 New Registration"])
 
-            with tab_login:
-                with st.form("login_form"):
-                    u_id = st.text_input("User ID")
-                    u_pw = st.text_input("Password", type="password")
-                    submitted = st.form_submit_button("Login", use_container_width=True, type="primary")
-                    if submitted:
-                        ok, data = login_user(u_id, u_pw)
-                        if ok and data:
-                            st.session_state["auth_user"] = data["username"]
-                            st.session_state["auth_dhan_id"] = data["dhan_client_id"]
-                            st.session_state["auth_dhan_token"] = data["dhan_access_token"]
-                            st.session_state["token_verified"] = is_dhan_token_valid(data["dhan_access_token"])
-                            st.rerun()
-                        else:
-                            st.error("Invalid User ID or Password.")
+    with right_col:
+        st.markdown(
+            """
+            <div class="lq-auth-top">
+                <div class="lq-auth-top-row">
+                    <span class="lq-auth-brand">LEO QUANTA</span>
+                    <span class="lq-secure-badge">🔒 SECURE ACCESS</span>
+                </div>
+                <h2 class="lq-welcome-h">Welcome Back!</h2>
+                <p class="lq-welcome-sub">Access your intelligent trading dashboard.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-            with tab_reg:
-                with st.form("register_form"):
-                    r_id = st.text_input("Create User ID")
-                    r_pw = st.text_input("Create Password", type="password")
-                    r_dhan_id = st.text_input("Dhan Client ID")
-                    r_dhan_tok = st.text_input("Dhan Access Token", type="password")
-                    reg_btn = st.form_submit_button("Register & Save Credentials", use_container_width=True)
-                    if reg_btn:
-                        ok, msg = register_user(r_id, r_pw, r_dhan_id, r_dhan_tok)
-                        if ok:
-                            st.success(msg)
-                        else:
-                            st.error(msg)
-        st.stop()
+        tab_login, tab_register = st.tabs(["🔑 Login", "📝 Register New User"])
 
-    # 2. EXPIRED TOKEN CHECK -> PROMPT FOR NEW ACCESS TOKEN
-    if not st.session_state["token_verified"]:
-        col_l, col_mid, col_r = st.columns([1, 1.6, 1])
-        with col_mid:
-            st.warning(
-                f"Welcome **{st.session_state['auth_user']}**! Your saved Dhan Access Token has **expired** (or is missing). "
-                "Dhan tokens expire every 24 hours — please paste a fresh Access Token below to continue."
-            )
-            with st.form("renew_token_form"):
-                new_dhan_id = st.text_input("Dhan Client ID", value=st.session_state["auth_dhan_id"])
-                new_dhan_tok = st.text_input("New Dhan Access Token", type="password")
-                save_btn = st.form_submit_button("Save & Verify Access Token", use_container_width=True, type="primary")
-                if save_btn:
-                    if is_dhan_token_valid(new_dhan_tok):
-                        update_dhan_token(st.session_state["auth_user"], new_dhan_id, new_dhan_tok)
-                        st.session_state["auth_dhan_id"] = new_dhan_id.strip()
-                        st.session_state["auth_dhan_token"] = new_dhan_tok.strip()
-                        st.session_state["token_verified"] = True
-                        st.success("Token verified & saved! Loading dashboard...")
+        with tab_login:
+            with st.form("lq_welcome_login_form", clear_on_submit=False):
+                user_id = st.text_input("User ID", placeholder="Enter your User ID")
+                password = st.text_input("Password", type="password", placeholder="Enter your Password")
+                keep_session = st.checkbox("Keep session active on this device", value=True)
+                submitted = st.form_submit_button("LOGIN", use_container_width=True)
+
+            if submitted:
+                uid = (user_id or "").strip()
+                if not uid or not password:
+                    st.error("Please enter both User ID and Password.")
+                else:
+                    rec = users.get(uid) or users.get(uid.lower())
+                    expected_hash = _hash_password(password)
+                    if rec and rec.get("password_hash") == expected_hash:
+                        st.session_state["auth_user"] = uid
+                        st.session_state["keep_session"] = bool(keep_session)
                         st.rerun()
+                    elif not rec:
+                        # Allow initial local onboarding if registering via login on a fresh setup
+                        st.error("User ID not found. Switch to 'Register New User' to create an account.")
                     else:
-                        st.error("Invalid or expired Access Token. Please generate a new token on web.dhan.co.")
+                        st.error("Invalid password.")
 
-            if st.button("Logout", use_container_width=True):
-                st.session_state["auth_user"] = None
-                st.session_state["token_verified"] = False
-                st.rerun()
+        with tab_register:
+            with st.form("lq_welcome_register_form", clear_on_submit=False):
+                new_uid = st.text_input("New User ID", placeholder="Choose a User ID")
+                new_pwd = st.text_input("Create Password", type="password", placeholder="Create a Password")
+                confirm_pwd = st.text_input("Confirm Password", type="password", placeholder="Re-enter Password")
+                reg_submit = st.form_submit_button("REGISTER & CONTINUE", use_container_width=True)
+
+            if reg_submit:
+                ruid = (new_uid or "").strip()
+                if not ruid or not new_pwd:
+                    st.error("User ID and Password are required.")
+                elif new_pwd != confirm_pwd:
+                    st.error("Passwords do not match.")
+                else:
+                    users[ruid] = {
+                        "password_hash": _hash_password(new_pwd),
+                        "keep_session": True,
+                    }
+                    _save_users(users)
+                    st.session_state["auth_user"] = ruid
+                    st.session_state["keep_session"] = True
+                    st.success("Account registered. Launching dashboard...")
+                    st.rerun()
+
+    st.markdown(
+        """
+        <div class="lq-login-footer">
+            <div class="lq-login-footer-top">TRADE LESS • WAIT MORE • PROTECT CAPITAL</div>
+            <div>LEO QUANTA | Intelligent Trading Ecosystem • © 2026 LEO QUANTA. All rights reserved.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    return None
+
+
+def require_login_and_token() -> tuple[str, str, str]:
+    user = render_welcome_login_page()
+    if not user:
         st.stop()
 
-    return (
-        st.session_state["auth_user"],
-        st.session_state["auth_dhan_id"],
-        st.session_state["auth_dhan_token"],
-    )
+    dhan_client_id = str(st.session_state.get("dhan_client_id", ""))
+    dhan_access_token = str(st.session_state.get("dhan_access_token", ""))
+    return user, dhan_client_id, dhan_access_token
