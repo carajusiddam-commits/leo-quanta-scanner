@@ -9,7 +9,7 @@ from dhan_client import (
     get_option_chain_instruments,
     cached_prev_day_ohlc,
     fetch_fund_limits,
-    resolve_atm_strike,
+    cached_atm_strike,
     fetch_single_strike,
     execute_entries_auto,
 )
@@ -182,7 +182,7 @@ def live_market_panel():
     next_day = (scan_date + timedelta(days=1)).strftime("%Y-%m-%d")
     scrip_df = load_dhan_scrip_master()
     opt_df, _, exch_seg = get_option_chain_instruments(scrip_df, index_choice, scan_date)
-    atm_strike = resolve_atm_strike(dhan, index_choice, atm_mode, scan_date, strike_step, int(manual_atm))
+    atm_strike = cached_atm_strike(dhan_client_id, dhan_access_token, index_choice, atm_mode, date_str, strike_step, int(manual_atm))
 
     strikes = [atm_strike + i * strike_step for i in range(-num_otm_itm, num_otm_itm + 1)]
     tasks = []
