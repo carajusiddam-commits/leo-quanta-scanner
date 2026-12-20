@@ -49,7 +49,7 @@ from strategy import init_strike_state, process_strike_incremental
 from ui_v2 import inject_v2_theme, render_v2_strike_table, render_v2_trade_log
 
 st.set_page_config(
-    page_title="LEO QUANTA — Live DhanHQ Dashboard",
+    page_title="LEO QUANTA — Live DhanHQ / NIFTY Scanner",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -138,7 +138,7 @@ def safe_dhan_session(client_id: str, access_token: str):
 
 
 # =============================================================================
-# 1. SIDEBAR
+# 1. CREDENTIALS & SIDEBAR CONTROLS
 # =============================================================================
 with st.sidebar:
     st.markdown(
@@ -167,28 +167,6 @@ with st.sidebar:
             horizontal=True,
         )
 
-    with st.expander("⚙️ Scanner & ATM Settings", expanded=True):
-        index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
-        lot_size = 65 if index_choice == "NIFTY" else 20
-        strike_step = 50 if index_choice == "NIFTY" else 100
-        scan_date = st.date_input("Scan Date", value=datetime.now(IST).date())
-        atm_mode = st.radio(
-            "ATM Selection",
-            ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"],
-            index=0,
-        )
-        manual_atm = st.number_input(
-            "Manual ATM Strike",
-            value=25800 if index_choice == "NIFTY" else 84500,
-            step=strike_step,
-        )
-
-    with st.expander("🎯 9:15 AM Strike Price Filter", expanded=False):
-        price_min = st.number_input("Min 9:15 Price (₹)", value=100, step=10)
-        price_max = st.number_input("Max 9:15 Price (₹)", value=200, step=10)
-        filter_only_range = st.checkbox(f"Show ONLY ₹{price_min}–₹{price_max}", value=False)
-        num_otm_itm = st.slider("Strikes Each Side (ATM ± N)", 1, 10, 5)
-
     with st.expander("📐 Leo Quanta Rules", expanded=False):
         risk_per_trade = st.number_input("Risk Per Trade (₹)", value=2500, step=500)
         target_amount = st.number_input("Target Profit (₹)", value=10000, step=500)
@@ -201,9 +179,6 @@ with st.sidebar:
     with st.expander("🛡️ Safety Settings", expanded=False):
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
 
-# =============================================================================
-# 2. AUTHENTICATION & CREDENTIALS
-# =============================================================================
 if creds.get("dhan_client_id") and creds.get("dhan_access_token"):
     auth_user = creds.get("user_id") or st.session_state.get("auth_user") or "Trader"
     dhan_client_id = str(creds["dhan_client_id"]).strip()
@@ -233,7 +208,7 @@ with st.sidebar:
 _safe_theme(st.session_state.get("v2_theme", "Day Mode"))
 
 # =============================================================================
-# 3. HEADER & MODE TOGGLES
+# 2. HEADER & MODE TOGGLES
 # =============================================================================
 _, _, _, dhan_connected = safe_dhan_session(dhan_client_id, dhan_access_token)
 market_open = is_nse_market_open()
@@ -251,7 +226,7 @@ st.markdown(
             <span class="v2-pill {'green' if bot_running else 'orange'}">{'BOT RUNNING' if bot_running else 'BOT PAUSED'}</span>
             <span class="v2-pill {'green' if dhan_connected else 'red'}">{'DHAN CONNECTED' if dhan_connected else 'DHAN DISCONNECTED'}</span>
             <span class="v2-pill {'green' if market_open else 'red'}">{'MARKET OPEN' if market_open else 'MARKET CLOSED'}</span>
-            <span class="v2-pill blue">{index_choice}</span>
+            <span class="v2-pill blue" id="active-idx-pill">NIFTY</span>
         </div>
     </div>
     <div class="v2-philosophy">
@@ -261,6 +236,76 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# =============================================================================
+# 3. MAIN-SCREEN DHANHQ LOGIN & NIFTY SCANNER CONTROLS
+# =============================================================================
+with st.expander("🔑 DhanHQ Login & Scanner Controls", expanded=not dhan_connected):
+    c_cid, c_tok, c_btn = st.columns([2, 3, 1.2])
+    with c_cid:
+        main_cid = st.text_input("Dhan Client ID", value=dhan_client_id or "", key="main_dhan_cid")
+    with c_tok:
+        main_tok = st.text_input("Dhan Access Token", value=dhan_access_token or "", type="password", key="main_dhan_tok")
+    with c_btn:
+        st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+        if st.button("Connect DhanHQ", use_container_width=True, key="main_dhan_connect"):
+            st.session_state["dhan_client_id"] = main_cid.strip()
+            st.session_state["dhan_access_token"] = main_tok.strip()
+            st.session_state["lq_cred_cid"] = main_cid.strip()
+            st.session_state["lq_cred_tok"] = main_tok.strip()
+            st.session_state["token_verified"] = bool(main_cid.strip() and main_tok.strip())
+            try:
+                cached_intraday_candles.clear()
+            except Exception:
+                pass
+            st.rerun()
+
+if main_cid.strip() and main_tok.strip():
+    dhan_client_id = main_cid.strip()
+    dhan_access_token = main_tok.strip()
+
+s_col1, s_col2, s_col3, s_col4, s_col5 = st.columns([1.2, 1.4, 1.5, 1.3, 1.3])
+with s_col1:
+    index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"], index=0, key="main_index_choice")
+with s_col2:
+    default_date = datetime.now(IST).date()
+    scan_date = st.date_input("Scan Date", value=default_date, key="main_scan_date")
+with s_col3:
+    atm_mode = st.selectbox(
+        "ATM Selection",
+        ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"],
+        index=0,
+        key="main_atm_mode",
+    )
+with s_col4:
+    strike_step = 50 if index_choice == "NIFTY" else 100
+    manual_atm = st.number_input(
+        "Manual ATM Strike",
+        value=25800 if index_choice == "NIFTY" else 84500,
+        step=strike_step,
+        key="main_manual_atm",
+    )
+with s_col5:
+    num_otm_itm = st.slider("Strikes Each Side", 1, 10, 5, key="main_num_otm_itm")
+
+f_col1, f_col2, f_col3, f_col4 = st.columns([1.3, 1.3, 1.6, 1.2])
+with f_col1:
+    price_min = st.number_input("Min 9:15 Price (₹)", value=100, step=10, key="main_price_min")
+with f_col2:
+    price_max = st.number_input("Max 9:15 Price (₹)", value=200, step=10, key="main_price_max")
+with f_col3:
+    st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+    filter_only_range = st.checkbox(f"Show ONLY ₹{price_min}–₹{price_max}", value=False, key="main_filter_range")
+with f_col4:
+    st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+    if st.button("⚡ Scan Now", use_container_width=True, key="main_scan_now"):
+        try:
+            cached_intraday_candles.clear()
+        except Exception:
+            pass
+        st.rerun()
+
+lot_size = 65 if index_choice == "NIFTY" else 20
 
 t_col1, t_col2 = st.columns(2)
 with t_col1:
@@ -283,11 +328,11 @@ def live_v2_panel():
     df_trades = pd.DataFrame()
 
     if not cur_conn:
-        st.info("DhanHQ is not connected. Verify your Client ID and active 24-hour Access Token in the sidebar.")
+        st.info("DhanHQ is not connected. Enter your Dhan Client ID and active 24-hour Access Token above and click **Connect DhanHQ**.")
     elif scan_date.weekday() >= 5:
         st.info(
-            f"NSE is CLOSED today (**{scan_date.strftime('%d %b %Y, %A')}**). "
-            "Select a weekday (Mon–Fri) in **Scan Date** to scan option strikes and trades."
+            f"NSE is CLOSED on **{scan_date.strftime('%d %b %Y, %A')}**. "
+            "Select a trading weekday (Mon–Fri) in **Scan Date** to scan NIFTY/SENSEX strikes."
         )
     else:
         try:
@@ -510,21 +555,25 @@ def live_v2_panel():
     # =========================================================================
     # 7. STRIKE SCANNER & TRADE LOG
     # =========================================================================
+    st.markdown(
+        f'<div class="v2-section"><span class="v2-section-title">🎯 {index_choice} Strike Scanner (Real NSE Data)</span>'
+        f'<span class="v2-section-badge">{"AUTO 10S LIVE" if market_open else "SNAPSHOT"}</span></div>',
+        unsafe_allow_html=True,
+    )
     if not df_sum.empty:
-        st.markdown(
-            '<div class="v2-section"><span class="v2-section-title">🎯 Strike Scanner (Real NSE Data)</span>'
-            f'<span class="v2-section-badge">{"AUTO 10S LIVE" if market_open else "SNAPSHOT"}</span></div>',
-            unsafe_allow_html=True,
-        )
         render_v2_strike_table(df_sum, int(price_min), int(price_max))
+    else:
+        st.info(f"No {index_choice} strikes shown yet. Connect DhanHQ above and select a trading weekday (Mon–Fri) to scan strikes.")
 
+    st.markdown(
+        '<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span>'
+        '<span class="v2-section-badge">LEO QUANTA RULES</span></div>',
+        unsafe_allow_html=True,
+    )
     if not df_trades.empty:
-        st.markdown(
-            '<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span>'
-            '<span class="v2-section-badge">LEO QUANTA RULES</span></div>',
-            unsafe_allow_html=True,
-        )
         render_v2_trade_log(df_trades)
+    else:
+        st.info("No trades generated.")
 
 
 live_v2_panel()
