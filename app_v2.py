@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+import inspect
 import pandas as pd
 import streamlit as st
 
@@ -45,6 +46,29 @@ if "v2_paper_on" not in st.session_state:
     st.session_state["v2_paper_on"] = False
 if "v2_real_on" not in st.session_state:
     st.session_state["v2_real_on"] = False
+
+
+def _safe_inject_theme(theme_name: str) -> None:
+    if not callable(inject_v2_theme):
+        return
+    try:
+        params = inspect.signature(inject_v2_theme).parameters
+        positional = [
+            p for p in params.values()
+            if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]
+        if len(positional) >= 1:
+            inject_v2_theme(theme_name)
+        else:
+            inject_v2_theme()
+    except Exception:
+        try:
+            inject_v2_theme()
+        except Exception:
+            pass
+
+
+_safe_inject_theme(st.session_state.get("v2_theme", "Day Mode"))
 
 
 def _on_v2_paper():
@@ -273,7 +297,7 @@ with st.sidebar:
                 st.session_state.pop(k, None)
             st.rerun()
 
-inject_v2_theme(st.session_state["v2_theme"])
+_safe_inject_theme(st.session_state.get("v2_theme", "Day Mode"))
 
 # =============================================================================
 # 3. HEADER & BRAND PHILOSOPHY
