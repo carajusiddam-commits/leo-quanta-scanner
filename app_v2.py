@@ -4,18 +4,11 @@ import pandas as pd
 import streamlit as st
 
 from credentials_manager import (
-    load_saved_credentials,
-    render_credentials_panel,
     apply_proxy_env,
+    clear_all_session_and_disk_credentials,
+    render_user_dhan_panel,
+    require_user_id_password_login,
 )
-
-# =============================================================================
-# 0. LOAD SAVED CREDENTIALS & APPLY TRUEIP STATIC IP PROXY BEFORE DHAN IMPORTS
-# =============================================================================
-_boot_creds = load_saved_credentials()
-apply_proxy_env(_boot_creds.get("proxy_url", ""))
-
-from auth_manager import require_login_and_token
 from dhan_client import (
     get_dhan_client,
     load_dhan_scrip_master,
@@ -31,7 +24,7 @@ from strategy import init_strike_state, process_strike_incremental
 from ui_v2 import inject_v2_theme, render_v2_strike_table, render_v2_trade_log
 
 st.set_page_config(
-    page_title="LEO QUANTA V2 — Live DhanHQ Dashboard",
+    page_title="LEO QUANTA V2 — Multi-User Live DhanHQ Portal",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -45,6 +38,11 @@ if "v2_real_on" not in st.session_state:
     st.session_state["v2_real_on"] = False
 
 inject_v2_theme(st.session_state["v2_theme"])
+
+# =============================================================================
+# 1. MANDATORY USER ID & PASSWORD LOGIN BEFORE ANY ACCOUNT DATA IS SHOWN
+# =============================================================================
+active_user = require_user_id_password_login()
 
 
 def _on_v2_paper():
@@ -66,18 +64,16 @@ def is_nse_market_open() -> bool:
 
 
 # =============================================================================
-# 1. SIDEBAR (DAILY CREDENTIALS BOX FIRST — NO GITHUB EDITS NEEDED)
+# 2. SIDEBAR (USER SESSION + DHAN CREDENTIALS + SCANNER SETTINGS + LOGOUT)
 # =============================================================================
 with st.sidebar:
     st.markdown(
         '<div class="v2-brand">'
         '<div class="v2-brand-title">LEO QUANTA ⚡</div>'
-        '<div class="v2-brand-sub">Institutional Dashboard V2</div>'
+        '<div class="v2-brand-sub">Multi-User Live Dashboard V2</div>'
         '</div>',
         unsafe_allow_html=True,
     )
-
-    creds = render_credentials_panel(expanded_default=not bool(_boot_creds.get("dhan_access_token")))
 
     with st.expander("🎨 Dashboard Settings", expanded=True):
         st.session_state["v2_theme"] = st.radio(
@@ -87,13 +83,26 @@ with st.sidebar:
             horizontal=True,
         )
 
+    st.success(f"Logged in as: **{active_user}**")
+
+    dhan_client_id, dhan_access_token, proxy_url = render_user_dhan_panel(active_user)
+    apply_proxy_env(proxy_url)
+
     with st.expander("⚙️ Scanner & ATM Settings", expanded=True):
         index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
         lot_size = 65 if index_choice == "NIFTY" else 20
         strike_step = 50 if index_choice == "NIFTY" else 100
         scan_date = st.date_input("Scan Date", value=datetime.today().date())
-        atm_mode = st.radio("ATM Selection", ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"], index=0)
-        manual_atm = st.number_input("Manual ATM Strike", value=25800 if index_choice == "NIFTY" else 84500, step=strike_step)
+        atm_mode = st.radio(
+            "ATM Selection",
+            ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"],
+            index=0,
+        )
+        manual_atm = st.number_input(
+            "Manual ATM Strike",
+            value=25800 if index_choice == "NIFTY" else 84500,
+            step=strike_step,
+        )
 
     with st.expander("🎯 9:15 AM Strike Price Filter", expanded=False):
         price_min = st.number_input("Min 9:15 Price (₹)", value=100, step=10)
@@ -113,49 +122,34 @@ with st.sidebar:
     with st.expander("🛡️ Safety Settings", expanded=False):
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
 
-# =============================================================================
-# 2. USE DASHBOARD CREDENTIALS (OR FALLBACK TO AUTH_MANAGER LOGIN)
-# =============================================================================
-if creds.get("dhan_client_id") and creds.get("dhan_access_token"):
-    auth_user = creds.get("user_id") or st.session_state.get("auth_user") or "Trader"
-    dhan_client_id = creds["dhan_client_id"]
-    dhan_access_token = creds["dhan_access_token"]
-else:
-    auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
+    if st.button("🔄 Refresh Live Data", use_container_width=True):
+        cached_intraday_candles.clear()
+        st.rerun()
 
-with st.sidebar:
-    with st.expander("👤 Account & Session", expanded=True):
-        st.success(f"Logged in as **{auth_user}**")
-        st.caption(f"Dhan ID: `{dhan_client_id}`")
-        if creds.get("proxy_url"):
-            st.caption("🌐 Static IP Proxy: Active")
-        if st.button("🔄 Refresh Live Data", use_container_width=True):
-            cached_intraday_candles.clear()
-            st.rerun()
-        if st.button("Logout", use_container_width=True):
-            for k in ("auth_user", "token_verified", "lq_cred_dhan_access_token"):
-                st.session_state.pop(k, None)
-            st.rerun()
+    if st.button("🚪 Logout", use_container_width=True):
+        clear_all_session_and_disk_credentials()
+        st.rerun()
 
 inject_v2_theme(st.session_state["v2_theme"])
 
 # =============================================================================
-# 3. HEADER & BRAND PHILOSOPHY
+# 3. HEADER & DHAN LINK
 # =============================================================================
 market_open = is_nse_market_open()
+dhan_connected = bool(dhan_client_id and dhan_access_token)
 active_mode = "REAL" if st.session_state["v2_real_on"] else ("PAPER" if st.session_state["v2_paper_on"] else "OFF")
-bot_running = active_mode in ("PAPER", "REAL")
+bot_running = active_mode in ("PAPER", "REAL") and dhan_connected
 
 st.markdown(
     f"""
     <div class="v2-header">
         <div>
             <p class="v2-title">LEO QUANTA ⚡</p>
-            <p class="v2-subtitle">LIVE DHANHQ / NSE AUTO-TRADING BOT</p>
+            <p class="v2-subtitle">USER: {active_user.upper()} • LIVE DHANHQ / NSE AUTO-TRADING BOT</p>
         </div>
         <div class="v2-pills">
             <span class="v2-pill {'green' if bot_running else 'orange'}">{'BOT RUNNING' if bot_running else 'BOT PAUSED'}</span>
-            <span class="v2-pill green">DHAN CONNECTED</span>
+            <span class="v2-pill {'green' if dhan_connected else 'orange'}">{'DHAN LINKED' if dhan_connected else 'DHAN NOT LINKED'}</span>
             <span class="v2-pill {'green' if market_open else 'red'}">{'MARKET OPEN' if market_open else 'MARKET CLOSED'}</span>
             <span class="v2-pill blue">{index_choice}</span>
         </div>
@@ -167,6 +161,12 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+st.link_button("🔗 Open Dhan Web (web.dhan.co)", "https://web.dhan.co")
+
+if not dhan_connected:
+    st.warning("Enter your **Dhan Client ID** and **24-Hour Access Token** in the left sidebar under **Dhan Connection & Credentials** to load your capital and live scanner.")
+    st.stop()
 
 t_col1, t_col2 = st.columns(2)
 with t_col1:
@@ -292,7 +292,7 @@ def live_v2_panel():
         op_icon = "📋"
 
     # =========================================================================
-    # 5. KPI CARDS (3RD CARD = ORDERS & POSITIONS)
+    # 5. KPI CARDS
     # =========================================================================
     total_entries = len(df_trades)
     target_hits = int((df_trades["Status"] == "TARGET HIT").sum()) if not df_trades.empty else 0
@@ -351,7 +351,7 @@ def live_v2_panel():
     )
 
     # =========================================================================
-    # 6. ORDERS & POSITIONS PANEL (PAPER OR REAL BASED ON TOGGLE)
+    # 6. ORDERS & POSITIONS PANEL
     # =========================================================================
     if active_mode == "PAPER":
         st.markdown('<div class="v2-section"><span class="v2-section-title">📝 Paper Orders &amp; Positions</span><span class="v2-section-badge">SIMULATED BUY / SELL</span></div>', unsafe_allow_html=True)
