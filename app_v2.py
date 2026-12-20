@@ -58,6 +58,98 @@ def is_nse_market_open() -> bool:
     return (9 * 60 + 15) <= mins <= (15 * 60 + 30)
 
 
+def apply_trailing_profit_ladder(trades_df: pd.DataFrame, df_candles_map: dict, active_mode: str, dhan, auto_sl_live: bool) -> pd.DataFrame:
+    """
+    Applies the LEO QUANTA Dynamic Profit Ladder:
+    - Profit >= ₹7,500  -> Lock SL at +₹3,000 profit
+    - Profit >= ₹9,500  -> Lock SL at +₹9,000 profit, expand Target to ₹12,000
+    - Profit >= ₹11,500 -> Lock SL at +₹10,000 profit, expand Target to ₹15,000
+    Also tracks live open positions on Real Trade mode to show current trailing levels.
+    """
+    if trades_df.empty:
+        return trades_df
+
+    df_out = trades_df.copy()
+    ladder_notes = []
+
+    for idx, row in df_out.iterrows():
+        label = row["Strike"]
+        qty = int(row["Qty"])
+        entry_px = float(row["Entry"])
+        entry_time = str(row["Entry Time"])
+        status = str(row["Status"])
+        orig_sl = float(row["SL"])
+        orig_tgt = float(row["Target"])
+
+        new_sl = orig_sl
+        new_tgt = orig_tgt
+        new_status = status
+        new_pnl = float(row["P&L (₹)"])
+        note = "Initial"
+
+        df_c = df_candles_map.get(label)
+        if df_c is not None and qty > 0 and not df_c.empty:
+            sub = df_c[df_c["timestamp"] >= entry_time]
+            max_profit = 0.0
+            stage = 0
+            hit_exit = False
+
+            for _, c_row in sub.iterrows():
+                c_high = float(c_row["high"])
+                c_low = float(c_row["low"])
+                peak_pnl = (c_high - entry_px) * qty
+                if peak_pnl > max_profit:
+                    max_profit = peak_pnl
+
+                # Stage 1: Profit >= ₹7,500 -> SL to +₹3,000
+                if stage < 1 and max_profit >= 7500:
+                    stage = 1
+                    new_sl = round(entry_px + (3000.0 / qty), 2)
+                    note = "T1: SL→₹3,000"
+
+                # Stage 2: Profit >= ₹9,500 -> SL to +₹9,000, Target to ₹12,000
+                if stage < 2 and max_profit >= 9500:
+                    stage = 2
+                    new_sl = round(entry_px + (9000.0 / qty), 2)
+                    new_tgt = round(entry_px + (12000.0 / qty), 2)
+                    note = "T2: SL→₹9,000 | TGT→₹12,000"
+
+                # Stage 3: Profit >= ₹11,500 -> SL to +₹10,000, Target to ₹15,000
+                if stage < 3 and max_profit >= 11500:
+                    stage = 3
+                    new_sl = round(entry_px + (10000.0 / qty), 2)
+                    new_tgt = round(entry_px + (15000.0 / qty), 2)
+                    note = "T3: SL→₹10,000 | TGT→₹15,000"
+
+                # Check exits after stage upgrades
+                if stage >= 1:
+                    if c_high >= new_tgt:
+                        new_status = "TARGET HIT"
+                        new_pnl = round((new_tgt - entry_px) * qty, 0)
+                        df_out.at[idx, "Exit Time"] = str(c_row["timestamp"])
+                        hit_exit = True
+                        break
+                    elif c_low <= new_sl:
+                        new_status = "TRAILING SL HIT"
+                        new_pnl = round((new_sl - entry_px) * qty, 0)
+                        df_out.at[idx, "Exit Time"] = str(c_row["timestamp"])
+                        hit_exit = True
+                        break
+
+            # If in Stage >= 1 and still open, show locked trailing profit floor
+            if stage >= 1 and not hit_exit and status == "OPEN AT EOD":
+                new_pnl = round((float(sub.iloc[-1]["close"]) - entry_px) * qty, 0)
+
+        df_out.at[idx, "SL"] = new_sl
+        df_out.at[idx, "Target"] = new_tgt
+        df_out.at[idx, "Status"] = new_status
+        df_out.at[idx, "P&L (₹)"] = new_pnl
+        ladder_notes.append(note)
+
+    df_out["Trail Status"] = ladder_notes
+    return df_out
+
+
 # =============================================================================
 # 2. SIDEBAR
 # =============================================================================
@@ -110,6 +202,8 @@ with st.sidebar:
         min_buffer = st.number_input("Min Buffer Above Pivot (pts)", value=5.0, step=0.5)
         auto_hide_weak = st.checkbox("Auto-hide weak entries (<1%)", value=True)
         enable_same_min_cap = st.checkbox("1 Entry Per Minute Cap", value=True)
+        enable_expiry_cutoff = st.checkbox("Expiry Day: No entries after 3:00 PM", value=True)
+        enable_profit_ladder = st.checkbox("Enable Trailing Profit Ladder (₹7.5k/9.5k/11.5k)", value=True)
 
     with st.expander("🛡️ Safety Settings", expanded=False):
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
@@ -175,7 +269,12 @@ def live_v2_panel():
         date_str = scan_date.strftime("%Y-%m-%d")
         next_day = (scan_date + timedelta(days=1)).strftime("%Y-%m-%d")
         scrip_df = load_dhan_scrip_master()
-        opt_df, _, exch_seg = get_option_chain_instruments(scrip_df, index_choice, scan_date)
+        opt_df, nearest_expiry, exch_seg = get_option_chain_instruments(scrip_df, index_choice, scan_date)
+        is_expiry_day = (scan_date == nearest_expiry)
+
+        if is_expiry_day and enable_expiry_cutoff:
+            st.warning(f"⚠️ **EXPIRY DAY ({nearest_expiry})** — New entries after **3:00 PM IST (15:00)** are automatically blocked.")
+
         atm_strike = cached_atm_strike(dhan_client_id, dhan_access_token, index_choice, atm_mode, date_str, strike_step, int(manual_atm))
         strikes = [atm_strike + i * strike_step for i in range(-num_otm_itm, num_otm_itm + 1)]
         tasks = []
@@ -194,9 +293,11 @@ def live_v2_panel():
                     fetched_results.append(res)
 
         fetched_results.sort(key=lambda x: x[1])
+        df_candles_map = {}
 
         all_trades, strike_summary = [], []
         for sec_id, label, s, opt_type, df_intraday in fetched_results:
+            df_candles_map[label] = df_intraday
             open_915 = float(df_intraday.iloc[0]["open"])
             in_range = price_min <= open_915 <= price_max
             if filter_only_range and not in_range:
@@ -211,6 +312,11 @@ def live_v2_panel():
                 lot_size=lot_size, risk_per_trade=risk_per_trade, target_amount=target_amount,
                 max_sweep_depth=max_sweep_depth, min_buffer_above_pivot=min_buffer, auto_hide_weak=auto_hide_weak,
             )
+
+            # Expiry Day Rule: Block new entries after 15:00 (3:00 PM IST)
+            if is_expiry_day and enable_expiry_cutoff:
+                trades = [tr for tr in trades if str(tr.get("Entry Time", "00:00")) < "15:00"]
+
             moneyness = (s - atm_strike) if opt_type == "CE" else (atm_strike - s)
             tag = "ATM" if s == atm_strike else (f"ITM {abs(s-atm_strike)//strike_step}" if moneyness < 0 else f"OTM {abs(s-atm_strike)//strike_step}")
             strike_summary.append({
@@ -218,21 +324,27 @@ def live_v2_panel():
                 f"In ₹{price_min}-{price_max}?": "✅ YES" if in_range else "—",
                 "Entries": len(trades),
                 "Target Hit": sum(1 for tr in trades if tr["Status"] == "TARGET HIT"),
-                "SL Hit": sum(1 for tr in trades if tr["Status"] == "SL HIT"),
+                "SL Hit": sum(1 for tr in trades if "SL HIT" in str(tr["Status"])),
                 "Net P&L (₹)": sum(tr["P&L (₹)"] for tr in trades),
             })
             for tr in trades:
                 tr.update({"Type": opt_type, "Tag": tag, "Security ID": sec_id, "Exchange Segment": exch_seg})
                 all_trades.append(tr)
 
-        if strike_summary:
-            df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
         if all_trades:
             df_trades = pd.DataFrame(all_trades).sort_values(by=["Entry Time", "Strike"]).reset_index(drop=True)
             if enable_same_min_cap:
                 df_trades = df_trades.groupby("Entry Time", sort=False).head(1).reset_index(drop=True)
+
+            # Apply Dynamic Profit Ladder (₹7.5k -> SL 3k | ₹9.5k -> SL 9k, TGT 12k | ₹11.5k -> SL 10k, TGT 15k)
+            if enable_profit_ladder:
+                df_trades = apply_trailing_profit_ladder(df_trades, df_candles_map, active_mode, dhan, auto_sl_live)
+
             if active_mode in ("PAPER", "REAL"):
                 execute_entries_auto(df_trades, active_mode, dhan, date_str, auto_sl_live, is_live_now)
+
+        if strike_summary:
+            df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
 
     # Fetch live orders/positions count depending on active mode
     paper_orders = st.session_state.get("paper_orders", [])
@@ -264,7 +376,7 @@ def live_v2_panel():
     # =========================================================================
     total_entries = len(df_trades)
     target_hits = int((df_trades["Status"] == "TARGET HIT").sum()) if not df_trades.empty else 0
-    sl_hits = int((df_trades["Status"] == "SL HIT").sum()) if not df_trades.empty else 0
+    sl_hits = int(df_trades["Status"].astype(str).str.contains("SL HIT").sum()) if not df_trades.empty else 0
     open_trades = int((df_trades["Status"] == "OPEN AT EOD").sum()) if not df_trades.empty else 0
     net_pnl = float(df_trades["P&L (₹)"].sum()) if not df_trades.empty else 0.0
     win_rate = (target_hits / (target_hits + sl_hits) * 100.0) if (target_hits + sl_hits) > 0 else 0.0
@@ -349,7 +461,7 @@ def live_v2_panel():
         render_v2_strike_table(df_sum, int(price_min), int(price_max))
 
     if not df_trades.empty:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span><span class="v2-section-badge">1 ENTRY PER MIN</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span><span class="v2-section-badge">PROFIT LADDER ON</span></div>', unsafe_allow_html=True)
         render_v2_trade_log(df_trades)
 
 
