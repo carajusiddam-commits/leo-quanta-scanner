@@ -4,14 +4,13 @@ import os
 import streamlit as st
 
 CREDENTIALS_FILE = "leo_quanta_credentials.json"
+USERS_FILE = "leo_quanta_users.json"
 
 DEFAULT_PROXY_HOST = "ipv6-mumbai.trueip.in"
 DEFAULT_PROXY_PORT = "11520"
 DEFAULT_PROXY_USER = "u1520_2bb8dc27"
 DEFAULT_PROXY_PASS = "J9KGQL8RP2AX5Rks"
 
-# Configure allowed users here: {"user_id": "password"}
-# You can also override/add users in Streamlit Secrets under [users]
 DEFAULT_USERS = {
     "admin": "LeoQuanta@2026",
     "siddam": "Raju@2026",
@@ -31,21 +30,89 @@ def apply_proxy_env(proxy_url: str) -> None:
         os.environ["https_proxy"] = p
 
 
-def get_allowed_users() -> dict:
-    users = dict(DEFAULT_USERS)
+def _hash_pass(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def load_registered_users() -> dict:
+    """
+    Returns {user_id: hashed_password} combining defaults, Streamlit secrets,
+    session-registered users, and disk-persisted users.
+    """
+    hashed_users = {uid.strip(): _hash_pass(pwd) for uid, pwd in DEFAULT_USERS.items()}
+
     try:
         secret_users = st.secrets.get("users", {})
         if isinstance(secret_users, dict):
             for uid, pwd in secret_users.items():
-                if str(uid).strip() and str(pwd):
-                    users[str(uid).strip()] = str(pwd)
+                clean_uid = str(uid).strip()
+                if clean_uid and str(pwd):
+                    hashed_users[clean_uid] = _hash_pass(str(pwd))
     except Exception:
         pass
-    return users
+
+    if os.path.exists(USERS_FILE):
+        try:
+            with open(USERS_FILE, "r", encoding="utf-8") as f:
+                disk_users = json.load(f)
+                if isinstance(disk_users, dict):
+                    for uid, h in disk_users.items():
+                        clean_uid = str(uid).strip()
+                        if clean_uid and str(h).strip():
+                            hashed_users[clean_uid] = str(h).strip()
+        except Exception:
+            pass
+
+    session_users = st.session_state.get("lq_registered_users", {})
+    if isinstance(session_users, dict):
+        for uid, h in session_users.items():
+            clean_uid = str(uid).strip()
+            if clean_uid and str(h).strip():
+                hashed_users[clean_uid] = str(h).strip()
+
+    return hashed_users
 
 
-def _hash_pass(raw: str) -> str:
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+def register_new_user(user_id: str, password: str, confirm_password: str) -> tuple[bool, str]:
+    clean_uid = (user_id or "").strip()
+    pwd = password or ""
+    cpwd = confirm_password or ""
+
+    if len(clean_uid) < 3:
+        return False, "User ID must be at least 3 characters."
+    if len(pwd) < 6:
+        return False, "Password must be at least 6 characters."
+    if pwd != cpwd:
+        return False, "Password and Confirm Password do not match."
+
+    users = load_registered_users()
+    if clean_uid in users:
+        return False, f"User ID '{clean_uid}' already exists. Please sign in or choose another User ID."
+
+    pwd_hash = _hash_pass(pwd)
+
+    session_users = dict(st.session_state.get("lq_registered_users", {}))
+    session_users[clean_uid] = pwd_hash
+    st.session_state["lq_registered_users"] = session_users
+
+    disk_users = {}
+    if os.path.exists(USERS_FILE):
+        try:
+            with open(USERS_FILE, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    disk_users = loaded
+        except Exception:
+            disk_users = {}
+
+    disk_users[clean_uid] = pwd_hash
+    try:
+        with open(USERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(disk_users, f, indent=2)
+    except Exception:
+        pass
+
+    return True, f"Account created for '{clean_uid}'. You can now sign in."
 
 
 def verify_user_login(user_id: str, password: str) -> bool:
@@ -53,10 +120,10 @@ def verify_user_login(user_id: str, password: str) -> bool:
     pwd = password or ""
     if not uid or not pwd:
         return False
-    users = get_allowed_users()
+    users = load_registered_users()
     if uid not in users:
         return False
-    return _hash_pass(users[uid]) == _hash_pass(pwd)
+    return users[uid] == _hash_pass(pwd)
 
 
 def clear_all_session_and_disk_credentials() -> None:
@@ -87,48 +154,66 @@ def clear_all_session_and_disk_credentials() -> None:
             pass
 
 
+def _complete_login(clean_uid: str) -> None:
+    preserved_users = st.session_state.get("lq_registered_users", {})
+    preserved_theme = st.session_state.get("v2_theme", "Day Mode")
+
+    for k in list(st.session_state.keys()):
+        st.session_state.pop(k, None)
+
+    st.session_state["v2_theme"] = preserved_theme
+    st.session_state["lq_registered_users"] = preserved_users
+    st.session_state["lq_authenticated"] = True
+    st.session_state["lq_active_user"] = clean_uid
+    st.session_state["auth_user"] = clean_uid
+    st.session_state["lq_dhan_proxy_url"] = _default_proxy_url()
+    apply_proxy_env(st.session_state["lq_dhan_proxy_url"])
+    st.rerun()
+
+
 def require_user_id_password_login() -> str:
     """
-    Blocks access until a valid User ID and Password are entered.
-    Does NOT pre-fill any existing user's credentials for new visitors.
+    Shows both Sign In and Create Account (Registration) tabs until a valid
+    User ID and Password authenticate.
     """
     if st.session_state.get("lq_authenticated") and st.session_state.get("lq_active_user"):
         return str(st.session_state["lq_active_user"])
 
-    st.markdown("### 🔐 LEO QUANTA — User Login")
-    st.caption("Enter your User ID and Password to access your account capital and Dhan connection.")
+    st.markdown("### 🔐 LEO QUANTA — User Access")
+    st.caption("Sign in with your User ID and Password, or create a new account below.")
 
-    with st.form("lq_user_login_form", clear_on_submit=False):
-        in_user = st.text_input("User ID", value="", placeholder="Enter User ID")
-        in_pass = st.text_input("Password", value="", type="password", placeholder="Enter Password")
-        login_btn = st.form_submit_button("Login", use_container_width=True)
+    tab_login, tab_register = st.tabs(["🔑 Login", "📝 Register New User"])
 
-    if login_btn:
-        if verify_user_login(in_user, in_pass):
-            clean_uid = in_user.strip()
-            # Start fresh session without carrying over prior session data
-            for k in list(st.session_state.keys()):
-                if k not in ("v2_theme",):
-                    st.session_state.pop(k, None)
+    with tab_login:
+        with st.form("lq_user_login_form", clear_on_submit=False):
+            in_user = st.text_input("User ID", value="", placeholder="Enter User ID")
+            in_pass = st.text_input("Password", value="", type="password", placeholder="Enter Password")
+            login_btn = st.form_submit_button("Login", use_container_width=True)
 
-            st.session_state["lq_authenticated"] = True
-            st.session_state["lq_active_user"] = clean_uid
-            st.session_state["auth_user"] = clean_uid
-            st.session_state["lq_dhan_proxy_url"] = _default_proxy_url()
-            apply_proxy_env(st.session_state["lq_dhan_proxy_url"])
-            st.rerun()
-        else:
-            st.error("Invalid User ID or Password.")
+        if login_btn:
+            if verify_user_login(in_user, in_pass):
+                _complete_login(in_user.strip())
+            else:
+                st.error("Invalid User ID or Password. If you are new, switch to the 'Register New User' tab.")
+
+    with tab_register:
+        with st.form("lq_user_register_form", clear_on_submit=True):
+            reg_user = st.text_input("New User ID", value="", placeholder="Choose a User ID (min 3 chars)")
+            reg_pass = st.text_input("New Password", value="", type="password", placeholder="Choose a Password (min 6 chars)")
+            reg_pass2 = st.text_input("Confirm Password", value="", type="password", placeholder="Re-enter Password")
+            reg_btn = st.form_submit_button("Create Account", use_container_width=True)
+
+        if reg_btn:
+            ok, msg = register_new_user(reg_user, reg_pass, reg_pass2)
+            if ok:
+                st.success(msg)
+            else:
+                st.error(msg)
 
     st.stop()
 
 
 def render_user_dhan_panel(active_user: str) -> tuple[str, str, str]:
-    """
-    After User ID + Password login, lets the logged-in user enter/update
-    only their Dhan Client ID and Access Token (plus proxy), and returns
-    (dhan_client_id, dhan_access_token, proxy_url).
-    """
     default_proxy = str(
         st.session_state.get("lq_dhan_proxy_url")
         or st.secrets.get("DHAN_PROXY_URL", "")
