@@ -4,283 +4,321 @@ import streamlit as st
 
 def inject_v2_theme(theme_mode: str = "Day Mode") -> None:
     is_dark = str(theme_mode).lower().startswith("night")
-
-    bg_app = "#0B1120" if is_dark else "#F8FAFC"
-    bg_card = "#111827" if is_dark else "#FFFFFF"
-    bg_subtle = "#1E293B" if is_dark else "#F1F5F9"
-    text_primary = "#F8FAFC" if is_dark else "#0F172A"
-    text_secondary = "#94A3B8" if is_dark else "#475569"
-    border_color = "#1F2937" if is_dark else "#E2E8F0"
+    bg_main = "#0b1220" if is_dark else "#f4f6fb"
+    card_bg = "#111b2e" if is_dark else "#ffffff"
+    text_main = "#e2e8f0" if is_dark else "#0f172a"
+    text_muted = "#94a3b8" if is_dark else "#64748b"
+    border_col = "#1e293b" if is_dark else "#e2e8f0"
 
     st.markdown(
         f"""
         <style>
         .stApp {{
-            background-color: {bg_app};
-            color: {text_primary};
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-        }}
-        .block-container {{
-            max-width: 1440px;
-            padding-top: 1.25rem;
-            padding-bottom: 2rem;
+            background-color: {bg_main};
+            color: {text_main};
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
         }}
 
-        /* Clean Deep Navy Sidebar */
         section[data-testid="stSidebar"] {{
-            background-color: #0F172A !important;
-            border-right: 1px solid #1E293B;
+            background: linear-gradient(180deg, #071937 0%, #0b244e 60%, #071630 100%) !important;
+            border-right: 1px solid rgba(212, 175, 55, 0.25);
         }}
         section[data-testid="stSidebar"] * {{
-            color: #E2E8F0 !important;
+            color: #e2e8f0 !important;
         }}
-        section[data-testid="stSidebar"] .stRadio > div {{
-            gap: 2px;
-        }}
-        section[data-testid="stSidebar"] .stRadio > div > label {{
-            padding: 7px 12px;
-            border-radius: 8px;
-            font-size: 13.5px !important;
-            font-weight: 500 !important;
-            transition: background-color 0.15s ease;
-        }}
-        section[data-testid="stSidebar"] .stRadio > div > label:hover {{
-            background-color: rgba(37, 99, 235, 0.22);
+        section[data-testid="stSidebar"] .stRadio label,
+        section[data-testid="stSidebar"] .stSelectbox label,
+        section[data-testid="stSidebar"] .stNumberInput label,
+        section[data-testid="stSidebar"] .stDateInput label,
+        section[data-testid="stSidebar"] .stSlider label {{
+            color: #cbd5e1 !important;
+            font-size: 13px !important;
         }}
         section[data-testid="stSidebar"] div[data-baseweb="select"] > div,
         section[data-testid="stSidebar"] input {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border: 1px solid #334155 !important;
+            background-color: rgba(255, 255, 255, 0.08) !important;
+            color: #ffffff !important;
+            border-color: rgba(255, 255, 255, 0.18) !important;
             border-radius: 8px !important;
         }}
         section[data-testid="stSidebar"] .stButton > button {{
-            background-color: #1E293B !important;
-            color: #F8FAFC !important;
-            border: 1px solid #334155 !important;
-            border-radius: 8px !important;
+            background: rgba(255, 255, 255, 0.09) !important;
+            border: 1px solid rgba(255, 255, 255, 0.2) !important;
+            color: #ffffff !important;
+            border-radius: 10px !important;
             font-weight: 600 !important;
+            transition: all 0.2s ease;
         }}
         section[data-testid="stSidebar"] .stButton > button:hover {{
-            background-color: #2563EB !important;
-            border-color: #2563EB !important;
+            background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%) !important;
+            border-color: #e6c15c !important;
         }}
 
-        /* Top Bar */
-        .lq-topbar {{
-            background-color: {bg_card};
-            border: 1px solid {border_color};
+        .v3-sb-brand {{
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(212, 175, 55, 0.35);
+            border-radius: 14px;
+            padding: 14px 14px;
+            margin-bottom: 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }}
+        .v3-sb-lion {{
+            font-size: 28px;
+            width: 44px;
+            height: 44px;
             border-radius: 12px;
-            padding: 14px 20px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 12px;
-            margin-bottom: 12px;
-        }}
-        .lq-brand-row {{
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }}
-        .lq-mark {{
-            width: 38px;
-            height: 38px;
-            border-radius: 9px;
-            background-color: #2563EB;
-            color: #FFFFFF;
-            font-weight: 800;
-            font-size: 16px;
+            background: linear-gradient(135deg, #d4af37 0%, #f3d27a 100%);
             display: flex;
             align-items: center;
             justify-content: center;
+            flex-shrink: 0;
         }}
-        .lq-h1 {{
-            margin: 0;
-            font-size: 19px;
-            font-weight: 700;
-            color: {text_primary};
-            letter-spacing: -0.01em;
+        .v3-sb-title {{
+            font-size: 16px;
+            font-weight: 800;
+            color: #ffffff !important;
+            letter-spacing: 0.03em;
+            line-height: 1.15;
         }}
-        .lq-h1-sub {{
-            margin: 1px 0 0 0;
-            font-size: 12px;
-            color: {text_secondary};
-        }}
-        .lq-status-group {{
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 8px;
-        }}
-        .lq-chip {{
-            font-size: 11.5px;
+        .v3-sb-sub {{
+            font-size: 10.5px;
+            color: #f3d27a !important;
             font-weight: 600;
-            padding: 4px 10px;
-            border-radius: 6px;
-            border: 1px solid transparent;
+            letter-spacing: 0.06em;
         }}
-        .lq-chip-ok {{
-            background-color: rgba(22, 163, 74, 0.12);
-            color: #15803D;
-            border-color: rgba(22, 163, 74, 0.28);
+        .v3-sb-profile {{
+            margin-top: 18px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 14px;
+            padding: 12px 14px;
         }}
-        .lq-chip-warn {{
-            background-color: rgba(217, 119, 6, 0.12);
-            color: #B45309;
-            border-color: rgba(217, 119, 6, 0.28);
+        .v3-sb-prof-name {{
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #ffffff !important;
         }}
-        .lq-chip-bad {{
-            background-color: rgba(220, 38, 38, 0.12);
-            color: #B91C1C;
-            border-color: rgba(220, 38, 38, 0.28);
-        }}
-        .lq-chip-info {{
-            background-color: rgba(37, 99, 235, 0.12);
-            color: #1D4ED8;
-            border-color: rgba(37, 99, 235, 0.28);
+        .v3-sb-prof-plan {{
+            font-size: 11px;
+            color: #f3d27a !important;
+            margin-top: 2px;
         }}
 
-        /* Subtle Rule Strip */
-        .lq-rule-strip {{
-            background-color: {bg_subtle};
-            border: 1px solid {border_color};
-            border-radius: 10px;
-            padding: 9px 16px;
+        .v3-header {{
+            background: {card_bg};
+            border: 1px solid {border_col};
+            border-radius: 18px;
+            padding: 20px 24px;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
             display: flex;
-            align-items: center;
             justify-content: space-between;
+            align-items: center;
             flex-wrap: wrap;
-            gap: 8px;
-            font-size: 12.5px;
+            gap: 14px;
             margin-bottom: 14px;
         }}
-        .lq-rule-keys {{
-            font-weight: 700;
-            color: #2563EB;
-            letter-spacing: 0.04em;
+        .v3-title {{
+            font-size: 26px;
+            font-weight: 800;
+            color: {text_main};
+            margin: 0;
+            letter-spacing: -0.02em;
         }}
-        .lq-rule-note {{
-            color: {text_secondary};
+        .v3-subtitle {{
+            font-size: 12px;
+            font-weight: 700;
+            color: #1d4ed8;
+            letter-spacing: 0.08em;
+            margin: 3px 0 0 0;
+        }}
+        .v3-pills {{
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }}
+        .v3-pill {{
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            border: 1px solid transparent;
+        }}
+        .v3-pill.green {{ background: #dcfce7; color: #166534; border-color: #86efac; }}
+        .v3-pill.red {{ background: #fee2e2; color: #991b1b; border-color: #fca5a5; }}
+        .v3-pill.orange {{ background: #ffedd5; color: #9a3412; border-color: #fdba74; }}
+        .v3-pill.blue {{ background: #dbeafe; color: #1e40af; border-color: #93c5fd; }}
+        .v3-pill.navy {{ background: #0a2558; color: #f3d27a; border-color: #d4af37; }}
+
+        .v3-banner {{
+            background: linear-gradient(90deg, #071937 0%, #123c82 65%, #1d4ed8 100%);
+            border-radius: 14px;
+            padding: 13px 20px;
+            color: #ffffff;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 16px;
+            border-left: 5px solid #e6c15c;
+            box-shadow: 0 8px 20px rgba(7, 25, 55, 0.14);
+        }}
+        .v3-motto {{
+            font-size: 12.5px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            color: #f3d27a;
+        }}
+        .v3-quote {{
+            font-size: 12.5px;
+            font-style: italic;
+            color: #e2e8f0;
         }}
 
-        /* Metric Grid */
-        .lq-grid-3 {{
+        .v3-kpi-grid-3 {{
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 12px;
-            margin-bottom: 12px;
+            gap: 14px;
+            margin-bottom: 14px;
         }}
-        .lq-grid-6 {{
+        .v3-kpi-grid-6 {{
             display: grid;
             grid-template-columns: repeat(6, minmax(0, 1fr));
             gap: 12px;
-            margin-bottom: 16px;
+            margin-bottom: 18px;
         }}
-        .lq-metric {{
-            background-color: {bg_card};
-            border: 1px solid {border_color};
-            border-radius: 12px;
-            padding: 14px 16px;
+        .v3-kpi-card {{
+            background: {card_bg};
+            border: 1px solid {border_col};
+            border-radius: 16px;
+            padding: 15px 16px;
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
         }}
-        .lq-metric-title {{
-            font-size: 11.5px;
-            font-weight: 600;
-            color: {text_secondary};
+        .v3-kpi-card:hover {{
+            transform: translateY(-2px);
+            box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
+        }}
+        .v3-kpi-card.accent-blue {{ border-top: 4px solid #2563eb; }}
+        .v3-kpi-card.accent-green {{ border-top: 4px solid #16a34a; }}
+        .v3-kpi-card.accent-red {{ border-top: 4px solid #dc2626; }}
+        .v3-kpi-card.accent-orange {{ border-top: 4px solid #ea580c; }}
+        .v3-kpi-card.accent-purple {{ border-top: 4px solid #7c3aed; }}
+        .v3-kpi-top {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
             margin-bottom: 6px;
         }}
-        .lq-metric-num {{
-            font-size: 20px;
+        .v3-kpi-label {{
+            font-size: 11.5px;
             font-weight: 700;
-            color: {text_primary};
-            letter-spacing: -0.01em;
+            color: {text_muted};
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
         }}
-        .lq-pos {{ color: #16A34A !important; }}
-        .lq-neg {{ color: #DC2626 !important; }}
-        .lq-blue {{ color: #2563EB !important; }}
-        .lq-amber {{ color: #D97706 !important; }}
+        .v3-kpi-icon {{
+            font-size: 17px;
+        }}
+        .v3-kpi-val {{
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+        }}
+        .c-blue {{ color: #1d4ed8; }}
+        .c-green {{ color: #15803d; }}
+        .c-red {{ color: #b91c1c; }}
+        .c-orange {{ color: #c2410c; }}
+        .c-purple {{ color: #6d28d9; }}
 
-        /* Panel Box */
-        .lq-panel {{
-            background-color: {bg_card};
-            border: 1px solid {border_color};
-            border-radius: 12px;
-            padding: 16px 18px;
-            margin-bottom: 14px;
-        }}
-        .lq-panel-head {{
+        .v3-section {{
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 12px;
+            margin: 18px 0 10px 0;
+            padding-bottom: 6px;
+            border-bottom: 1px solid {border_col};
         }}
-        .lq-panel-title {{
-            font-size: 14.5px;
-            font-weight: 700;
-            color: {text_primary};
-            margin: 0;
-        }}
-        .lq-kv-row {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 7px 0;
-            border-bottom: 1px solid {border_color};
-            font-size: 13px;
-        }}
-        .lq-kv-row:last-child {{
-            border-bottom: none;
-        }}
-        .lq-kv-label {{
-            color: {text_secondary};
-        }}
-        .lq-kv-val {{
-            font-weight: 700;
-            color: {text_primary};
-        }}
-
-        /* Sidebar Brand & Profile */
-        .lq-sb-top {{
-            padding: 6px 4px 14px 4px;
-            border-bottom: 1px solid #1E293B;
-            margin-bottom: 10px;
-        }}
-        .lq-sb-name {{
+        .v3-section-title {{
             font-size: 16px;
             font-weight: 800;
-            color: #FFFFFF !important;
-            letter-spacing: 0.02em;
+            color: {text_main};
         }}
-        .lq-sb-tag {{
-            font-size: 11px;
-            color: #94A3B8 !important;
-            margin-top: 2px;
+        .v3-badge {{
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #86efac;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 10.5px;
+            font-weight: 800;
+            letter-spacing: 0.05em;
         }}
-        .lq-sb-userbox {{
-            margin-top: 14px;
-            padding: 12px;
-            border-radius: 10px;
-            background-color: #1E293B;
-            border: 1px solid #334155;
+        .v3-badge-blue {{
+            background: #dbeafe;
+            color: #1e40af;
+            border: 1px solid #93c5fd;
         }}
-        .lq-sb-user-title {{
-            font-size: 13px;
-            font-weight: 700;
-            color: #FFFFFF !important;
+
+        .v3-card {{
+            background: {card_bg};
+            border: 1px solid {border_col};
+            border-radius: 16px;
+            padding: 18px 20px;
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+            margin-bottom: 14px;
         }}
-        .lq-sb-user-sub {{
+        .v3-strategy-only {{
+            background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 100%);
+            border: 1px solid #86efac;
+            border-left: 5px solid #16a34a;
+            border-radius: 14px;
+            padding: 16px 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }}
+        .v3-strat-name {{
+            font-size: 16px;
+            font-weight: 800;
+            color: #064e3b;
+            letter-spacing: 0.03em;
+        }}
+        .v3-strat-dot {{
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #16a34a;
+            margin-right: 8px;
+        }}
+
+        /* Small, thin, clean footer line */
+        .v3-thin-footer {{
+            margin-top: 22px;
+            padding: 10px 4px;
+            border-top: 1px solid {border_col};
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
             font-size: 11.5px;
-            color: #94A3B8 !important;
-            margin-top: 2px;
+            color: {text_muted};
         }}
 
         @media (max-width: 1100px) {{
-            .lq-grid-6 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+            .v3-kpi-grid-6 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
         }}
         @media (max-width: 768px) {{
-            .lq-grid-3 {{ grid-template-columns: 1fr; }}
-            .lq-grid-6 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+            .v3-kpi-grid-3 {{ grid-template-columns: 1fr; }}
+            .v3-kpi-grid-6 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+            .v3-header {{ padding: 16px; }}
+            .v3-title {{ font-size: 21px; }}
         }}
         </style>
         """,
@@ -290,11 +328,11 @@ def inject_v2_theme(theme_mode: str = "Day Mode") -> None:
 
 def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int) -> None:
     if df_sum is None or df_sum.empty:
-        st.info("No option strikes match the selected criteria.")
+        st.info("No strikes matched the current filter.")
         return
 
-    out = df_sum.copy()
-    rename_cols = {
+    display_df = df_sum.copy()
+    rename_map = {
         "Strike": "Strike",
         "Type": "Option Type",
         "Tag": "Tag",
@@ -305,56 +343,39 @@ def render_v2_strike_table(df_sum: pd.DataFrame, price_min: int, price_max: int)
         "SL Hit": "Stop Loss",
         "Net P&L (₹)": "Net P&L",
     }
-    out = out.rename(columns={k: v for k, v in rename_cols.items() if k in out.columns})
+    display_df = display_df.rename(columns={k: v for k, v in rename_map.items() if k in display_df.columns})
 
-    if "Premium Filter" in out.columns:
-        out["Premium Filter"] = out["Premium Filter"].apply(
-            lambda x: "IN RANGE" if ("✅" in str(x) or "IN RANGE" in str(x)) else "OUT OF RANGE"
-        )
-
-    def _style_opt(val):
-        s = str(val).upper()
-        if s == "CE":
-            return "color: #15803D; font-weight: 700;"
-        if s == "PE":
-            return "color: #B91C1C; font-weight: 700;"
-        return ""
-
-    def _style_pnl(val):
+    def _color_pnl(val):
         try:
             v = float(val)
             if v > 0:
-                return "color: #15803D; font-weight: 700;"
+                return "color: #15803d; font-weight: 700;"
             if v < 0:
-                return "color: #B91C1C; font-weight: 700;"
+                return "color: #b91c1c; font-weight: 700;"
         except Exception:
             pass
         return ""
 
-    styler = out.style
-    if "Option Type" in out.columns:
-        styler = styler.map(_style_opt, subset=["Option Type"])
-    if "Net P&L" in out.columns:
-        styler = styler.map(_style_pnl, subset=["Net P&L"])
-
-    st.dataframe(styler, use_container_width=True, hide_index=True)
+    styled = display_df.style
+    if "Net P&L" in display_df.columns:
+        styled = styled.map(_color_pnl, subset=["Net P&L"])
+    st.dataframe(styled, use_container_width=True, hide_index=True)
 
 
 def render_v2_trade_log(df_trades: pd.DataFrame) -> None:
     if df_trades is None or df_trades.empty:
-        st.info("No trades executed or logged for this session.")
+        st.info("No trades generated for the selected date and filters.")
         return
 
-    def _style_status(val):
+    def _color_status(val):
         s = str(val)
         if "TARGET HIT" in s:
-            return "color: #15803D; font-weight: 700;"
+            return "color: #15803d; font-weight: 700;"
         if "SL HIT" in s:
-            return "color: #B91C1C; font-weight: 700;"
-        return "color: #1D4ED8; font-weight: 600;"
+            return "color: #b91c1c; font-weight: 700;"
+        return "color: #1d4ed8; font-weight: 600;"
 
-    styler = df_trades.style
+    styled = df_trades.style
     if "Status" in df_trades.columns:
-        styler = styler.map(_style_status, subset=["Status"])
-
-    st.dataframe(styler, use_container_width=True, hide_index=True)
+        styled = styled.map(_color_status, subset=["Status"])
+    st.dataframe(styled, use_container_width=True, hide_index=True)
