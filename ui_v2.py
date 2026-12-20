@@ -14,13 +14,13 @@ def inject_v2_theme() -> None:
         }
         .block-container {
             max-width: 1460px;
-            padding-top: 1rem;
+            padding-top: 0.95rem;
             padding-bottom: 1.8rem;
         }
 
-        /* Fixed Dark Navy Sidebar */
+        /* Deep Navy Sidebar */
         section[data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #071B49 0%, #09225C 60%, #051230 100%) !important;
+            background: linear-gradient(180deg, #071B49 0%, #0A2563 58%, #051230 100%) !important;
             border-right: 1px solid rgba(255, 255, 255, 0.12);
         }
         section[data-testid="stSidebar"] label,
@@ -32,22 +32,22 @@ def inject_v2_theme() -> None:
             gap: 3px;
         }
         section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label {
-            background: rgba(255, 255, 255, 0.04);
+            background: rgba(255, 255, 255, 0.05);
             border: 1px solid transparent;
             border-radius: 9px;
             padding: 6px 10px;
             font-size: 13px;
         }
         section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label:hover {
-            background: rgba(23, 92, 255, 0.30);
-            border-color: rgba(234, 243, 255, 0.30);
+            background: rgba(23, 92, 255, 0.35);
+            border-color: rgba(234, 243, 255, 0.35);
         }
         section[data-testid="stSidebar"] .stButton > button {
             background: linear-gradient(135deg, #175CFF 0%, #7545E8 100%) !important;
             color: #FFFFFF !important;
             border: none !important;
             border-radius: 9px !important;
-            font-weight: 600 !important;
+            font-weight: 700 !important;
         }
 
         .lq-sb-brand {
@@ -56,8 +56,8 @@ def inject_v2_theme() -> None:
             gap: 11px;
             padding: 13px;
             border-radius: 13px;
-            background: linear-gradient(135deg, rgba(23, 92, 255, 0.35), rgba(117, 69, 232, 0.25));
-            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: linear-gradient(135deg, rgba(23, 92, 255, 0.42), rgba(117, 69, 232, 0.32));
+            border: 1px solid rgba(255, 255, 255, 0.18);
             margin-bottom: 12px;
         }
         .lq-sb-lion {
@@ -88,19 +88,11 @@ def inject_v2_theme() -> None:
             margin-top: 14px;
             padding: 12px;
             border-radius: 12px;
-            background: rgba(255, 255, 255, 0.06);
+            background: rgba(255, 255, 255, 0.07);
             border: 1px solid rgba(255, 255, 255, 0.14);
         }
-        .lq-sb-u {
-            font-size: 13px;
-            font-weight: 700;
-            color: #FFFFFF;
-        }
-        .lq-sb-m {
-            font-size: 11px;
-            color: #C7D7F5;
-            margin-top: 2px;
-        }
+        .lq-sb-u { font-size: 13px; font-weight: 700; color: #FFFFFF; }
+        .lq-sb-m { font-size: 11px; color: #C7D7F5; margin-top: 2px; }
 
         /* Top Header */
         .lq-header {
@@ -108,7 +100,7 @@ def inject_v2_theme() -> None:
             border: 1px solid #DCE5F2;
             border-radius: 15px;
             padding: 14px 20px;
-            box-shadow: 0 6px 20px rgba(7, 27, 73, 0.05);
+            box-shadow: 0 8px 22px rgba(7, 27, 73, 0.06);
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -116,58 +108,52 @@ def inject_v2_theme() -> None:
             gap: 12px;
             margin-bottom: 10px;
         }
-        .lq-h-left {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
+        .lq-h-left { display: flex; align-items: center; gap: 12px; }
         .lq-h-icon {
-            width: 40px;
-            height: 40px;
-            border-radius: 10px;
-            background: #EAF3FF;
-            color: #175CFF;
+            width: 42px;
+            height: 42px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, #175CFF 0%, #7545E8 100%);
+            color: #FFFFFF;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 20px;
+            font-size: 21px;
             font-weight: 800;
         }
         .lq-h-title {
-            font-size: 21px;
-            font-weight: 800;
-            color: #071B49;
+            font-size: 22px;
+            font-weight: 900;
+            background: linear-gradient(90deg, #071B49 0%, #175CFF 55%, #7545E8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
             margin: 0;
             line-height: 1.15;
         }
         .lq-h-sub {
             font-size: 11px;
-            font-weight: 700;
+            font-weight: 800;
             letter-spacing: 0.07em;
             color: #175CFF;
             margin: 2px 0 0 0;
         }
-        .lq-pills {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 7px;
-        }
+        .lq-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
         .lq-pill {
             padding: 5px 11px;
             border-radius: 999px;
             font-size: 11px;
-            font-weight: 700;
+            font-weight: 800;
             border: 1px solid transparent;
         }
         .p-green { background: #E6F8F0; color: #0CA66A; border-color: #A8E6CB; }
         .p-red { background: #FDECEC; color: #E53945; border-color: #F7B7BD; }
-        .p-orange { background: #FEF4E3; color: #F59E0B; border-color: #FCD588; }
+        .p-orange { background: #FEF4E3; color: #D97706; border-color: #FCD588; }
         .p-blue { background: #EAF3FF; color: #175CFF; border-color: #B8D4FF; }
+        .p-purple { background: #F3EEFF; color: #7545E8; border-color: #D7C6FF; }
 
         /* Discipline Banner */
         .lq-disc-banner {
-            background: linear-gradient(95deg, #071B49 0%, #175CFF 58%, #7545E8 100%);
+            background: linear-gradient(95deg, #071B49 0%, #175CFF 55%, #7545E8 100%);
             border-radius: 13px;
             padding: 11px 18px;
             color: #FFFFFF;
@@ -177,21 +163,12 @@ def inject_v2_theme() -> None:
             flex-wrap: wrap;
             gap: 8px;
             margin-bottom: 12px;
-            box-shadow: 0 8px 20px rgba(23, 92, 255, 0.15);
+            box-shadow: 0 8px 20px rgba(23, 92, 255, 0.16);
         }
-        .lq-disc-bold {
-            font-size: 12px;
-            font-weight: 800;
-            letter-spacing: 0.08em;
-            color: #EAF3FF;
-        }
-        .lq-disc-sub {
-            font-size: 12px;
-            font-style: italic;
-            color: #FFFFFF;
-        }
+        .lq-disc-bold { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: #EAF3FF; }
+        .lq-disc-sub { font-size: 12px; font-style: italic; color: #FFFFFF; }
 
-        /* Mode Bar */
+        /* Mode Box */
         .lq-mode-box {
             background: #FFFFFF;
             border: 1px solid #DCE5F2;
@@ -212,23 +189,13 @@ def inject_v2_theme() -> None:
             border-radius: 14px;
             padding: 15px 18px;
             color: #FFFFFF;
-            box-shadow: 0 8px 20px rgba(7, 27, 73, 0.10);
+            box-shadow: 0 8px 20px rgba(7, 27, 73, 0.12);
         }
         .lq-cap-1 { background: linear-gradient(135deg, #071B49 0%, #175CFF 100%); }
         .lq-cap-2 { background: linear-gradient(135deg, #4318A8 0%, #7545E8 100%); }
-        .lq-cap-3 { background: linear-gradient(135deg, #B45309 0%, #F59E0B 100%); }
-        .lq-cap-lbl {
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            opacity: 0.92;
-        }
-        .lq-cap-num {
-            font-size: 23px;
-            font-weight: 800;
-            margin-top: 6px;
-        }
+        .lq-cap-3 { background: linear-gradient(135deg, #C2410C 0%, #F59E0B 100%); }
+        .lq-cap-lbl { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.94; }
+        .lq-cap-num { font-size: 23px; font-weight: 900; margin-top: 6px; }
 
         /* 6 KPI Cards */
         .lq-kpi-row {
@@ -244,29 +211,67 @@ def inject_v2_theme() -> None:
             padding: 12px 14px;
             box-shadow: 0 4px 14px rgba(7, 27, 73, 0.04);
         }
-        .k-blue { border-top: 3px solid #175CFF; }
-        .k-green { border-top: 3px solid #0CA66A; }
-        .k-red { border-top: 3px solid #E53945; }
-        .k-orange { border-top: 3px solid #F59E0B; }
-        .k-purple { border-top: 3px solid #7545E8; }
+        .k-blue { border-top: 4px solid #175CFF; }
+        .k-green { border-top: 4px solid #0CA66A; }
+        .k-red { border-top: 4px solid #E53945; }
+        .k-orange { border-top: 4px solid #F59E0B; }
+        .k-purple { border-top: 4px solid #7545E8; }
 
-        .lq-kpi-lbl {
-            font-size: 10px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: #5A6B8C;
-            margin-bottom: 4px;
-        }
-        .lq-kpi-num {
-            font-size: 19px;
-            font-weight: 800;
-        }
+        .lq-kpi-lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #5A6B8C; margin-bottom: 4px; }
+        .lq-kpi-num { font-size: 19px; font-weight: 900; }
         .c-blue { color: #175CFF; }
         .c-green { color: #0CA66A; }
         .c-red { color: #E53945; }
-        .c-orange { color: #F59E0B; }
+        .c-orange { color: #D97706; }
         .c-purple { color: #7545E8; }
+
+        /* Colourful Section Headline Ribbons */
+        .lq-headline-bar {
+            border-radius: 11px;
+            padding: 9px 14px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .hl-royal {
+            background: linear-gradient(90deg, #EAF3FF 0%, #F4F8FF 100%);
+            border-left: 5px solid #175CFF;
+        }
+        .hl-royal .lq-hl-text { color: #175CFF; }
+
+        .hl-emerald {
+            background: linear-gradient(90deg, #E6F8F0 0%, #F3FCF8 100%);
+            border-left: 5px solid #0CA66A;
+        }
+        .hl-emerald .lq-hl-text { color: #0CA66A; }
+
+        .hl-purple {
+            background: linear-gradient(90deg, #F3EEFF 0%, #FAF7FF 100%);
+            border-left: 5px solid #7545E8;
+        }
+        .hl-purple .lq-hl-text { color: #7545E8; }
+
+        .hl-amber {
+            background: linear-gradient(90deg, #FEF4E3 0%, #FFFBF3 100%);
+            border-left: 5px solid #F59E0B;
+        }
+        .hl-amber .lq-hl-text { color: #D97706; }
+
+        .hl-navy {
+            background: linear-gradient(90deg, #071B49 0%, #175CFF 100%);
+            border-left: 5px solid #7545E8;
+        }
+        .hl-navy .lq-hl-text { color: #FFFFFF; }
+
+        .lq-hl-text {
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            margin: 0;
+        }
 
         /* Surface Cards */
         .lq-panel {
@@ -276,20 +281,6 @@ def inject_v2_theme() -> None:
             padding: 15px 18px;
             box-shadow: 0 6px 18px rgba(7, 27, 73, 0.04);
             margin-bottom: 12px;
-        }
-        .lq-panel-head {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-bottom: 10px;
-        }
-        .lq-panel-title {
-            font-size: 14.5px;
-            font-weight: 800;
-            color: #071B49;
-            margin: 0;
         }
         .lq-row {
             display: flex;
@@ -303,12 +294,11 @@ def inject_v2_theme() -> None:
         .lq-rk { color: #5A6B8C; font-weight: 600; }
         .lq-rv { color: #071B49; font-weight: 700; }
 
-        /* Bottom Branding Banner */
         .lq-bottom-banner {
             margin-top: 14px;
             border-radius: 15px;
             padding: 18px 24px;
-            background: linear-gradient(110deg, #071B49 0%, #175CFF 55%, #F59E0B 135%);
+            background: linear-gradient(110deg, #071B49 0%, #175CFF 55%, #7545E8 100%);
             color: #FFFFFF;
             display: flex;
             justify-content: space-between;
@@ -317,17 +307,8 @@ def inject_v2_theme() -> None:
             gap: 12px;
             box-shadow: 0 10px 24px rgba(7, 27, 73, 0.14);
         }
-        .lq-bot-brand {
-            font-size: 17px;
-            font-weight: 800;
-            letter-spacing: 0.04em;
-        }
-        .lq-bot-pillars {
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            color: #EAF3FF;
-        }
+        .lq-bot-brand { font-size: 17px; font-weight: 800; letter-spacing: 0.04em; }
+        .lq-bot-pillars { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: #EAF3FF; }
 
         @media (max-width: 1150px) {
             .lq-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -342,17 +323,29 @@ def inject_v2_theme() -> None:
     )
 
 
-def render_nifty_market_card(spot_info: dict) -> None:
+def render_headline(title: str, tone: str = "royal", right_html: str = "") -> None:
+    tone_map = {
+        "royal": "hl-royal",
+        "emerald": "hl-emerald",
+        "purple": "hl-purple",
+        "amber": "hl-amber",
+        "navy": "hl-navy",
+    }
+    cls = tone_map.get(tone, "hl-royal")
     st.markdown(
-        """
-        <div class="lq-panel">
-            <div class="lq-panel-head">
-                <p class="lq-panel-title">📈 NIFTY 50 Market</p>
-                <span class="lq-pill p-blue">LIVE NSE</span>
-            </div>
+        f"""
+        <div class="lq-headline-bar {cls}">
+            <p class="lq-hl-text">{title}</p>
+            <div>{right_html}</div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
+
+
+def render_nifty_market_card(spot_info: dict) -> None:
+    st.markdown('<div class="lq-panel">', unsafe_allow_html=True)
+    render_headline("📈 NIFTY 50 Market Overview", "royal", '<span class="lq-pill p-blue">LIVE NSE</span>')
 
     ltp = spot_info.get("ltp")
     if ltp is None:
