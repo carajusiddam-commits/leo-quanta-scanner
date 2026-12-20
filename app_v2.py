@@ -30,12 +30,7 @@ if "v2_paper_on" not in st.session_state:
     st.session_state["v2_paper_on"] = False
 if "v2_real_on" not in st.session_state:
     st.session_state["v2_real_on"] = False
-if "v2_state_cache" not in st.session_state:
-    st.session_state["v2_state_cache"] = {}
-if "v2_state_key" not in st.session_state:
-    st.session_state["v2_state_key"] = ""
 
-# Apply selected theme FIRST so the Login screen also looks clean in Day Mode
 inject_v2_theme(st.session_state["v2_theme"])
 
 # =============================================================================
@@ -85,6 +80,9 @@ with st.sidebar:
     with st.expander("👤 Account & Session", expanded=True):
         st.success(f"Logged in as **{auth_user}**")
         st.caption(f"Dhan ID: `{dhan_client_id}`")
+        if st.button("🔄 Refresh Live Data", use_container_width=True):
+            st.cache_data.clear()
+            st.rerun()
         if st.button("Logout", use_container_width=True):
             st.session_state["auth_user"] = None
             st.session_state["token_verified"] = False
@@ -115,14 +113,7 @@ with st.sidebar:
     with st.expander("🛡️ Safety Settings", expanded=False):
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
 
-# Re-apply theme if user toggled it in the sidebar
 inject_v2_theme(st.session_state["v2_theme"])
-
-# Reset incremental state cache if parameters change
-state_key = f"{scan_date}|{index_choice}|{risk_per_trade}|{target_amount}|{max_sweep_depth}|{min_buffer}|{auto_hide_weak}"
-if st.session_state["v2_state_key"] != state_key:
-    st.session_state["v2_state_cache"] = {}
-    st.session_state["v2_state_key"] = state_key
 
 # =============================================================================
 # 3. HEADER & BRAND PHILOSOPHY
@@ -159,7 +150,7 @@ with t_col2:
     st.toggle("💸 Real Trade Mode (DhanHQ Live Orders)", key="v2_real_on", on_change=_on_v2_real)
 
 # =============================================================================
-# 4. LIVE DHANHQ DATA ONLY (NO SAMPLE DATA)
+# 4. LIVE DHANHQ DATA ONLY (FRESH DETERMINISTIC CALCULATION — NO DRIFT)
 # =============================================================================
 dhan = get_dhan_client(dhan_client_id, dhan_access_token)
 avail_bal, utilized_amt, sod_limit = fetch_fund_limits(dhan)
@@ -187,40 +178,45 @@ else:
                 sec_id = str(m.iloc[0]["SEM_SMST_SECURITY_ID"])
                 tasks.append((dhan_client_id, dhan_access_token, sec_id, exch_seg, f"{index_choice} {s} {opt_type}", s, opt_type, date_str, next_day))
 
-    all_trades, strike_summary = [], []
+    fetched_results = []
     with ThreadPoolExecutor(max_workers=2) as ex:
         for fut in as_completed([ex.submit(fetch_single_strike, t) for t in tasks]):
             res = fut.result()
-            if res is None:
-                continue
-            sec_id, label, s, opt_type, df_intraday = res
-            open_915 = float(df_intraday.iloc[0]["open"])
-            in_range = price_min <= open_915 <= price_max
-            if filter_only_range and not in_range:
-                continue
-            if label not in st.session_state["v2_state_cache"]:
-                prev_ohlc = cached_prev_day_ohlc(dhan_client_id, dhan_access_token, sec_id, exch_seg, date_str)
-                ph, pl, pc = prev_ohlc if prev_ohlc else (float(df_intraday.iloc[0]["high"]), float(df_intraday.iloc[0]["low"]), open_915)
-                st.session_state["v2_state_cache"][label] = init_strike_state(ph, pl, pc)
-            trades, updated = process_strike_incremental(
-                df=df_intraday, strike_label=label, state=st.session_state["v2_state_cache"][label],
-                lot_size=lot_size, risk_per_trade=risk_per_trade, target_amount=target_amount,
-                max_sweep_depth=max_sweep_depth, min_buffer_above_pivot=min_buffer, auto_hide_weak=auto_hide_weak,
-            )
-            st.session_state["v2_state_cache"][label] = updated
-            moneyness = (s - atm_strike) if opt_type == "CE" else (atm_strike - s)
-            tag = "ATM" if s == atm_strike else (f"ITM {abs(s-atm_strike)//strike_step}" if moneyness < 0 else f"OTM {abs(s-atm_strike)//strike_step}")
-            strike_summary.append({
-                "Strike": label, "Type": opt_type, "Tag": tag, "9:15 Price (₹)": round(open_915, 2),
-                f"In ₹{price_min}-{price_max}?": "✅ YES" if in_range else "—",
-                "Entries": len(trades),
-                "Target Hit": sum(1 for tr in trades if tr["Status"] == "TARGET HIT"),
-                "SL Hit": sum(1 for tr in trades if tr["Status"] == "SL HIT"),
-                "Net P&L (₹)": sum(tr["P&L (₹)"] for tr in trades),
-            })
-            for tr in trades:
-                tr.update({"Type": opt_type, "Tag": tag, "Security ID": sec_id, "Exchange Segment": exch_seg})
-                all_trades.append(tr)
+            if res is not None:
+                fetched_results.append(res)
+
+    # Sort deterministically by strike label so order NEVER changes across refreshes
+    fetched_results.sort(key=lambda x: x[1])
+
+    all_trades, strike_summary = [], []
+    for sec_id, label, s, opt_type, df_intraday in fetched_results:
+        open_915 = float(df_intraday.iloc[0]["open"])
+        in_range = price_min <= open_915 <= price_max
+        if filter_only_range and not in_range:
+            continue
+
+        prev_ohlc = cached_prev_day_ohlc(dhan_client_id, dhan_access_token, sec_id, exch_seg, date_str)
+        ph, pl, pc = prev_ohlc if prev_ohlc else (float(df_intraday.iloc[0]["high"]), float(df_intraday.iloc[0]["low"]), open_915)
+        fresh_state = init_strike_state(ph, pl, pc)
+
+        trades, _ = process_strike_incremental(
+            df=df_intraday, strike_label=label, state=fresh_state,
+            lot_size=lot_size, risk_per_trade=risk_per_trade, target_amount=target_amount,
+            max_sweep_depth=max_sweep_depth, min_buffer_above_pivot=min_buffer, auto_hide_weak=auto_hide_weak,
+        )
+        moneyness = (s - atm_strike) if opt_type == "CE" else (atm_strike - s)
+        tag = "ATM" if s == atm_strike else (f"ITM {abs(s-atm_strike)//strike_step}" if moneyness < 0 else f"OTM {abs(s-atm_strike)//strike_step}")
+        strike_summary.append({
+            "Strike": label, "Type": opt_type, "Tag": tag, "9:15 Price (₹)": round(open_915, 2),
+            f"In ₹{price_min}-{price_max}?": "✅ YES" if in_range else "—",
+            "Entries": len(trades),
+            "Target Hit": sum(1 for tr in trades if tr["Status"] == "TARGET HIT"),
+            "SL Hit": sum(1 for tr in trades if tr["Status"] == "SL HIT"),
+            "Net P&L (₹)": sum(tr["P&L (₹)"] for tr in trades),
+        })
+        for tr in trades:
+            tr.update({"Type": opt_type, "Tag": tag, "Security ID": sec_id, "Exchange Segment": exch_seg})
+            all_trades.append(tr)
 
     if strike_summary:
         df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
@@ -292,20 +288,8 @@ st.markdown(
 )
 
 # =============================================================================
-# 6. CHARTS, STRIKE SCANNER & TRADE LOG
+# 6. STRIKE SCANNER & TRADE LOG (CHARTS REMOVED)
 # =============================================================================
-if not df_trades.empty:
-    chart_l, chart_r = st.columns([1.4, 1])
-    with chart_l:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📈 Cumulative Intraday P&amp;L Curve</span><span class="v2-section-badge">EQUITY</span></div>', unsafe_allow_html=True)
-        eq_df = df_trades[["Entry Time", "P&L (₹)"]].copy()
-        eq_df["Cumulative P&L (₹)"] = eq_df["P&L (₹)"].cumsum()
-        st.area_chart(eq_df.set_index("Entry Time")["Cumulative P&L (₹)"], color="#2563EB", height=220)
-    with chart_r:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📊 Strike-wise Net P&amp;L</span><span class="v2-section-badge">DISTRIBUTION</span></div>', unsafe_allow_html=True)
-        if not df_sum.empty:
-            st.bar_chart(df_sum.set_index("Strike")["Net P&L (₹)"], color="#059669", height=220)
-
 if not df_sum.empty:
     st.markdown('<div class="v2-section"><span class="v2-section-title">🎯 Strike Scanner (Real NSE Data)</span><span class="v2-section-badge">COLOUR CODED</span></div>', unsafe_allow_html=True)
     render_v2_strike_table(df_sum, int(price_min), int(price_max))
