@@ -234,7 +234,7 @@ def is_nse_market_open() -> bool:
 
 
 # =============================================================================
-# 2. SIDEBAR OPTIONS
+# 2. SIDEBAR OPTIONS (ALL OLD OPTIONS + DATE & STRIKE SEARCH)
 # =============================================================================
 with st.sidebar:
     st.markdown("### LEO QUANTA")
