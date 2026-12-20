@@ -191,10 +191,10 @@ def live_market_panel():
             m = opt_df[(opt_df["STRIKE"] == float(s)) & (opt_df["SEM_OPTION_TYPE"] == opt_type)]
             if not m.empty:
                 sec_id = str(m.iloc[0]["SEM_SMST_SECURITY_ID"])
-                tasks.append((dhan, sec_id, exch_seg, f"{index_choice} {s} {opt_type}", s, opt_type, date_str, next_day))
+                tasks.append((dhan_client_id, dhan_access_token, sec_id, exch_seg, f"{index_choice} {s} {opt_type}", s, opt_type, date_str, next_day))
 
     all_trades, strike_summary = [], []
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=2) as ex:
         futures = [ex.submit(fetch_single_strike, t) for t in tasks]
         for fut in as_completed(futures):
             res = fut.result()
