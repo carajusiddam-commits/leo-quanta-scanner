@@ -44,6 +44,13 @@ if "v2_state_key" not in st.session_state:
     st.session_state["v2_state_key"] = ""
 
 
+def _safe_inject_theme(theme_name: str) -> None:
+    try:
+        inject_v2_theme(theme_name)
+    except TypeError:
+        inject_v2_theme()
+
+
 def _on_v2_paper():
     if st.session_state["v2_paper_on"]:
         st.session_state["v2_real_on"] = False
@@ -138,7 +145,7 @@ with st.sidebar:
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
 
 # Apply selected theme (Day Mode default)
-inject_v2_theme(st.session_state["v2_theme"])
+_safe_inject_theme(st.session_state["v2_theme"])
 
 # Reset incremental state cache if parameters change
 state_key = f"{scan_date}|{index_choice}|{risk_per_trade}|{target_amount}|{max_sweep_depth}|{min_buffer}|{auto_hide_weak}"
