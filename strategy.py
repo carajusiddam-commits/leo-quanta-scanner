@@ -91,7 +91,7 @@ def _make_trade_row(strike_label: str, state: dict, status: str, pnl: float, exi
     return {
         "Strike": strike_label,
         "Mode": state["entry_mode"],
-        "Perfect": "⭐" if state["is_perfect"] else "",
+        "Perfect": "⭐" if state.get("is_perfect", False) else "",
         "Entry Time": state["entry_time"],
         "Exit Time": exit_time,
         "Entry": round(float(state["entry_level"]), 2),
@@ -125,17 +125,45 @@ def process_strike_incremental(
 ) -> tuple[list[dict], dict]:
     """Processes ONLY candles newer than state['last_ts'] using LEO Quanta logic."""
     if df is None or df.empty:
-        return list(state["closed_trades"]), state
+        return list(state.get("closed_trades", [])), state
 
     ts_col = next((col for col in ("timestamp", "datetime", "time", "start_time") if col in df.columns), None)
 
-    if state["last_ts"] is not None and ts_col is not None:
-        new_df = df[df[ts_col] > state["last_ts"]]
+    last_ts = state.get("last_ts")
+    if last_ts is not None and last_ts != "" and ts_col is not None:
+        new_df = df[df[ts_col] > last_ts]
     else:
         new_df = df
 
-    pivots = state["pivots"]
-    pivot_p = state["pivot_p"]
+    pivots = state.get("pivots") or compute_pivots(0.0, 0.0, 0.0)
+    pivot_p = state.get("pivot_p")
+    if pivot_p is None and isinstance(pivots, list) and len(pivots) > 0:
+        pivot_p = pivots[0]
+
+    state.setdefault("bar_index", -1)
+    state.setdefault("day_low", None)
+    state.setdefault("low_bar_high", None)
+    state.setdefault("low_bar", None)
+    state.setdefault("low_bar_hammer", False)
+    state.setdefault("swept_pivot", None)
+    state.setdefault("confirmed", False)
+    state.setdefault("trade_active", False)
+    state.setdefault("entry_count", 0)
+    state.setdefault("cooldown_counter", 0)
+    state.setdefault("sl_cooldown_level", None)
+    state.setdefault("entry_level", None)
+    state.setdefault("effective_sl", None)
+    state.setdefault("target_price", None)
+    state.setdefault("calc_lots", 0)
+    state.setdefault("calc_qty", 0)
+    state.setdefault("exact_risk", 0.0)
+    state.setdefault("potential_profit", 0.0)
+    state.setdefault("capital_required", 0.0)
+    state.setdefault("max_active_high", None)
+    state.setdefault("entry_time", None)
+    state.setdefault("entry_mode", "")
+    state.setdefault("is_perfect", False)
+    state.setdefault("closed_trades", [])
 
     for idx, row in new_df.iterrows():
         state["bar_index"] += 1
@@ -144,16 +172,14 @@ def process_strike_incremental(
         ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
-        # 1. Cooling period countdown (only when at least 1 real entry occurred)
         if state["entry_count"] > 0 and state["cooldown_counter"] > 0:
             state["cooldown_counter"] -= 1
         elif state["entry_count"] == 0:
             state["cooldown_counter"] = 0
             state["sl_cooldown_level"] = None
 
-        # 2. Active trade exit check (Target Hit / SL Hit / Auto-Hide Weak)
         if state["trade_active"]:
-            state["max_active_high"] = max(state["max_active_high"], h)
+            state["max_active_high"] = max(state["max_active_high"], h) if state["max_active_high"] is not None else h
             if h >= state["target_price"]:
                 state["closed_trades"].append(
                     _make_trade_row(strike_label, state, "TARGET HIT", state["potential_profit"], ts)
@@ -199,11 +225,9 @@ def process_strike_incremental(
                 state["target_price"] = None
                 state["max_active_high"] = None
 
-        # 3. Clear SL cooldown once price drops to or below sl_cooldown_level
         if state["entry_count"] > 0 and state["sl_cooldown_level"] is not None and l <= state["sl_cooldown_level"]:
             state["sl_cooldown_level"] = None
 
-        # 4. Day-low tracking when flat
         if not state["trade_active"] and (state["day_low"] is None or l < state["day_low"]):
             state["day_low"] = l
             state["low_bar_high"] = h
@@ -212,7 +236,6 @@ def process_strike_incremental(
             state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
             state["confirmed"] = False
 
-        # 5. LEO Quanta entry trigger (Mode A: Pivot Sweep & Reclaim | Mode B: Direct Breakout)
         bars_since_low = (i - state["low_bar"]) if state["low_bar"] is not None else 0
         is_sweep = state["swept_pivot"] is not None
         active_wait_max = pivot_reclaim_window if is_sweep else max_wait_candles
@@ -256,7 +279,7 @@ def process_strike_incremental(
                 potential_profit = (target_price - entry_level) * calc_qty
 
                 cond1_above_p = pivot_p is not None and entry_level > pivot_p
-                cond2_hammer = state["low_bar_hammer"]
+                cond2_hammer = bool(state.get("low_bar_hammer", False))
                 cond3_unclamped = (not require_unclamped_sl) or (effective_sl == state["day_low"])
 
                 state["confirmed"] = True
@@ -275,7 +298,6 @@ def process_strike_incremental(
                 state["entry_mode"] = "Pivot Sweep (A)" if mode_a else "Direct Breakout (B)"
                 state["is_perfect"] = bool(cond1_above_p and cond2_hammer and cond3_unclamped)
 
-        # 6. No entry within window -> hide setup with NO cooling period
         if (
             not state["trade_active"]
             and not state["confirmed"]
