@@ -1,9 +1,39 @@
 import pandas as pd
 
 
+def _is_valid_hammer(
+    o: float,
+    h: float,
+    l: float,
+    c: float,
+    wick_mult: float = 0.0,
+    up_wick_max: float = 0.5,
+    max_body_rat: float = 0.9,
+    mintick: float = 0.05,
+) -> bool:
+    rng = h - l
+    if rng <= 0:
+        return False
+    body = abs(c - o)
+    body_adj = max(body, mintick)
+    low_wick = (o - l) if c > o else (c - l)
+    up_wick = (h - c) if c > o else (h - o)
+    zero_tip = (up_wick <= mintick * 0.1) or (up_wick <= up_wick_max * body_adj)
+    return (low_wick >= wick_mult * body_adj) and zero_tip and (body <= max_body_rat * rng)
+
+
 def compute_pivots(ph: float, pl: float, pc: float) -> list[float]:
     p = (ph + pl + pc) / 3.0
-    return [p, 2 * p - pl, p + (ph - pl), 2 * p - ph, p - (ph - pl), pl - 2 * (ph - p), pc, pc / 2.0]
+    return [
+        p,
+        2.0 * p - pl,
+        p + (ph - pl),
+        2.0 * p - ph,
+        p - (ph - pl),
+        pl - 2.0 * (ph - p),
+        pc,
+        pc / 2.0,
+    ]
 
 
 def find_swept_pivot_above_low(low_val: float, pivots: list[float], max_sweep_depth: float):
@@ -25,13 +55,16 @@ def has_clean_clearance_above_pivot(low_val: float, pivots: list[float], min_buf
 
 
 def init_strike_state(prev_high: float, prev_low: float, prev_close: float) -> dict:
+    pivots = compute_pivots(prev_high, prev_low, prev_close)
     return {
-        "last_ts": "",
+        "last_ts": None,
         "bar_index": -1,
-        "pivots": compute_pivots(prev_high, prev_low, prev_close),
+        "pivots": pivots,
+        "pivot_p": pivots[0],
         "day_low": None,
         "low_bar_high": None,
         "low_bar": None,
+        "low_bar_hammer": False,
         "swept_pivot": None,
         "confirmed": False,
         "trade_active": False,
@@ -45,10 +78,29 @@ def init_strike_state(prev_high: float, prev_low: float, prev_close: float) -> d
         "calc_qty": 0,
         "exact_risk": 0.0,
         "potential_profit": 0.0,
+        "capital_required": 0.0,
         "max_active_high": None,
         "entry_time": None,
         "entry_mode": "",
+        "is_perfect": False,
         "closed_trades": [],
+    }
+
+
+def _make_trade_row(strike_label: str, state: dict, status: str, pnl: float, exit_time) -> dict:
+    return {
+        "Strike": strike_label,
+        "Mode": state["entry_mode"],
+        "Perfect": "⭐" if state["is_perfect"] else "",
+        "Entry Time": state["entry_time"],
+        "Exit Time": exit_time,
+        "Entry": round(float(state["entry_level"]), 2),
+        "SL": round(float(state["effective_sl"]), 2),
+        "Target": round(float(state["target_price"]), 2),
+        "Lots": int(state["calc_lots"]),
+        "Qty": int(state["calc_qty"]),
+        "Status": status,
+        "P&L (₹)": round(float(pnl), 0),
     }
 
 
@@ -69,100 +121,113 @@ def process_strike_incremental(
     enforce_cooldown_move_pct: float = 1.0,
     auto_hide_weak: bool = True,
     require_green: bool = True,
+    require_unclamped_sl: bool = True,
 ) -> tuple[list[dict], dict]:
-    """Processes ONLY candles newer than state['last_ts'] (Issue 1 Fix)."""
-    if state["last_ts"]:
-        new_df = df[df["timestamp"] > state["last_ts"]]
+    """Processes ONLY candles newer than state['last_ts'] using LEO Quanta logic."""
+    if df is None or df.empty:
+        return list(state["closed_trades"]), state
+
+    ts_col = next((col for col in ("timestamp", "datetime", "time", "start_time") if col in df.columns), None)
+
+    if state["last_ts"] is not None and ts_col is not None:
+        new_df = df[df[ts_col] > state["last_ts"]]
     else:
         new_df = df
 
     pivots = state["pivots"]
+    pivot_p = state["pivot_p"]
 
-    for _, row in new_df.iterrows():
+    for idx, row in new_df.iterrows():
         state["bar_index"] += 1
         i = state["bar_index"]
         o, h, l, c = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
-        ts = row["timestamp"]
+        ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
+        # 1. Cooling period countdown (only when at least 1 real entry occurred)
         if state["entry_count"] > 0 and state["cooldown_counter"] > 0:
             state["cooldown_counter"] -= 1
         elif state["entry_count"] == 0:
             state["cooldown_counter"] = 0
             state["sl_cooldown_level"] = None
 
+        # 2. Active trade exit check (Target Hit / SL Hit / Auto-Hide Weak)
         if state["trade_active"]:
             state["max_active_high"] = max(state["max_active_high"], h)
             if h >= state["target_price"]:
-                state["closed_trades"].append({
-                    "Strike": strike_label,
-                    "Mode": state["entry_mode"],
-                    "Entry Time": state["entry_time"],
-                    "Exit Time": ts,
-                    "Entry": round(state["entry_level"], 2),
-                    "SL": round(state["effective_sl"], 2),
-                    "Target": round(state["target_price"], 2),
-                    "Lots": state["calc_lots"],
-                    "Qty": state["calc_qty"],
-                    "Status": "TARGET HIT",
-                    "P&L (₹)": round(state["potential_profit"], 0),
-                })
+                state["closed_trades"].append(
+                    _make_trade_row(strike_label, state, "TARGET HIT", state["potential_profit"], ts)
+                )
                 state["trade_active"] = False
                 state["cooldown_counter"] = cooldown_period
                 state["max_active_high"] = None
             elif l < state["effective_sl"]:
                 state["trade_active"] = False
-                highest_move_pct = ((state["max_active_high"] - state["entry_level"]) / state["entry_level"]) * 100.0
-                is_weak_hidden = auto_hide_weak and highest_move_pct < enforce_cooldown_move_pct
+                highest_move_pct = (
+                    ((state["max_active_high"] - state["entry_level"]) / state["entry_level"]) * 100.0
+                    if state["entry_level"] and state["max_active_high"] is not None
+                    else 0.0
+                )
+                is_weak_hidden = auto_hide_weak and (highest_move_pct < enforce_cooldown_move_pct)
                 state["sl_cooldown_level"] = (
                     state["effective_sl"] * (1.0 - sl_cooldown_pct / 100.0)
                     if highest_move_pct >= enforce_cooldown_move_pct
                     else None
                 )
                 state["cooldown_counter"] = 0
+
                 if is_weak_hidden:
                     state["entry_count"] = max(0, state["entry_count"] - 1)
                 else:
-                    state["closed_trades"].append({
-                        "Strike": strike_label,
-                        "Mode": state["entry_mode"],
-                        "Entry Time": state["entry_time"],
-                        "Exit Time": ts,
-                        "Entry": round(state["entry_level"], 2),
-                        "SL": round(state["effective_sl"], 2),
-                        "Target": round(state["target_price"], 2),
-                        "Lots": state["calc_lots"],
-                        "Qty": state["calc_qty"],
-                        "Status": "SL HIT",
-                        "P&L (₹)": -round(state["exact_risk"], 0),
-                    })
-                if state["day_low"] is None or l < state["day_low"]:
-                    state["day_low"], state["low_bar_high"], state["low_bar"], state["confirmed"] = l, h, i, False
-                    state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
-                else:
-                    state["confirmed"], state["low_bar_high"] = True, None
-                state["entry_level"] = state["effective_sl"] = state["target_price"] = state["max_active_high"] = None
+                    state["closed_trades"].append(
+                        _make_trade_row(strike_label, state, "SL HIT", -state["exact_risk"], ts)
+                    )
 
+                if state["day_low"] is None or l < state["day_low"]:
+                    state["day_low"] = l
+                    state["low_bar_high"] = h
+                    state["low_bar"] = i
+                    state["low_bar_hammer"] = _is_valid_hammer(o, h, l, c)
+                    state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
+                    state["confirmed"] = False
+                else:
+                    state["confirmed"] = True
+                    state["low_bar_high"] = None
+
+                state["entry_level"] = None
+                state["effective_sl"] = None
+                state["target_price"] = None
+                state["max_active_high"] = None
+
+        # 3. Clear SL cooldown once price drops to or below sl_cooldown_level
         if state["entry_count"] > 0 and state["sl_cooldown_level"] is not None and l <= state["sl_cooldown_level"]:
             state["sl_cooldown_level"] = None
 
+        # 4. Day-low tracking when flat
         if not state["trade_active"] and (state["day_low"] is None or l < state["day_low"]):
-            state["day_low"], state["low_bar_high"], state["low_bar"], state["confirmed"] = l, h, i, False
+            state["day_low"] = l
+            state["low_bar_high"] = h
+            state["low_bar"] = i
+            state["low_bar_hammer"] = _is_valid_hammer(o, h, l, c)
             state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
+            state["confirmed"] = False
 
+        # 5. LEO Quanta entry trigger (Mode A: Pivot Sweep & Reclaim | Mode B: Direct Breakout)
         bars_since_low = (i - state["low_bar"]) if state["low_bar"] is not None else 0
         is_sweep = state["swept_pivot"] is not None
         active_wait_max = pivot_reclaim_window if is_sweep else max_wait_candles
         candle_color_ok = (not require_green) or (c > o)
-        no_cooldown = (state["entry_count"] == 0) or (state["cooldown_counter"] == 0 and state["sl_cooldown_level"] is None)
+        no_cooldown = (state["entry_count"] == 0) or (
+            state["cooldown_counter"] == 0 and state["sl_cooldown_level"] is None
+        )
 
         mode_a = is_sweep and (c > state["swept_pivot"]) and (h > state["swept_pivot"])
         mode_b = (
             (not is_sweep)
+            and (state["day_low"] is not None)
+            and (state["low_bar_high"] is not None)
             and has_clean_clearance_above_pivot(state["day_low"], pivots, min_buffer_above_pivot)
             and (h > state["low_bar_high"])
-            if (state["day_low"] is not None and state["low_bar_high"] is not None)
-            else False
         )
 
         if (
@@ -176,41 +241,55 @@ def process_strike_incremental(
             and (mode_a or mode_b)
             and candle_color_ok
         ):
-            state["confirmed"], state["trade_active"] = True, True
-            state["entry_count"] += 1
-            state["max_active_high"] = state["entry_level"] = h
-            state["entry_time"] = ts
-            state["entry_mode"] = "Pivot Sweep (A)" if mode_a else "Direct Breakout (B)"
-            pot_sl_pct = ((state["entry_level"] - state["day_low"]) / state["entry_level"]) * 100.0
-            state["effective_sl"] = (
-                state["entry_level"] * (1.0 - max_sl_pct / 100.0) if pot_sl_pct > max_sl_pct else state["day_low"]
+            entry_level = h
+            pot_sl_pct = ((entry_level - state["day_low"]) / entry_level) * 100.0 if entry_level > 0 else 0.0
+            effective_sl = (
+                entry_level * (1.0 - max_sl_pct / 100.0) if pot_sl_pct > max_sl_pct else state["day_low"]
             )
-            risk_pts = state["entry_level"] - state["effective_sl"]
-            if risk_pts > 0:
-                state["calc_lots"] = max(1, int(round((risk_per_trade / risk_pts) / lot_size)))
-                state["calc_qty"] = state["calc_lots"] * lot_size
-                state["exact_risk"] = risk_pts * state["calc_qty"]
-                state["target_price"] = state["entry_level"] + (target_amount / state["calc_qty"])
-                state["potential_profit"] = (state["target_price"] - state["entry_level"]) * state["calc_qty"]
+            risk_pts = entry_level - effective_sl
 
-        if not state["trade_active"] and not state["confirmed"] and state["day_low"] is not None and bars_since_low >= active_wait_max:
-            state["confirmed"], state["low_bar_high"] = True, None
+            if risk_pts > 0:
+                calc_lots = max(1, int(round((risk_per_trade / risk_pts) / lot_size)))
+                calc_qty = calc_lots * lot_size
+                exact_risk = risk_pts * calc_qty
+                target_price = entry_level + (target_amount / calc_qty)
+                potential_profit = (target_price - entry_level) * calc_qty
+
+                cond1_above_p = pivot_p is not None and entry_level > pivot_p
+                cond2_hammer = state["low_bar_hammer"]
+                cond3_unclamped = (not require_unclamped_sl) or (effective_sl == state["day_low"])
+
+                state["confirmed"] = True
+                state["trade_active"] = True
+                state["entry_count"] += 1
+                state["entry_level"] = entry_level
+                state["effective_sl"] = effective_sl
+                state["target_price"] = target_price
+                state["calc_lots"] = calc_lots
+                state["calc_qty"] = calc_qty
+                state["exact_risk"] = exact_risk
+                state["potential_profit"] = potential_profit
+                state["capital_required"] = entry_level * calc_qty
+                state["max_active_high"] = h
+                state["entry_time"] = ts
+                state["entry_mode"] = "Pivot Sweep (A)" if mode_a else "Direct Breakout (B)"
+                state["is_perfect"] = bool(cond1_above_p and cond2_hammer and cond3_unclamped)
+
+        # 6. No entry within window -> hide setup with NO cooling period
+        if (
+            not state["trade_active"]
+            and not state["confirmed"]
+            and state["day_low"] is not None
+            and bars_since_low >= active_wait_max
+        ):
+            state["confirmed"] = True
+            state["low_bar_high"] = None
             if state["entry_count"] == 0:
-                state["cooldown_counter"], state["sl_cooldown_level"] = 0, None
+                state["cooldown_counter"] = 0
+                state["sl_cooldown_level"] = None
 
     all_trades = list(state["closed_trades"])
-    if state["trade_active"]:
-        all_trades.append({
-            "Strike": strike_label,
-            "Mode": state["entry_mode"],
-            "Entry Time": state["entry_time"],
-            "Exit Time": "EOD Open",
-            "Entry": round(state["entry_level"], 2),
-            "SL": round(state["effective_sl"], 2),
-            "Target": round(state["target_price"], 2),
-            "Lots": state["calc_lots"],
-            "Qty": state["calc_qty"],
-            "Status": "OPEN AT EOD",
-            "P&L (₹)": 0.0,
-        })
+    if state["trade_active"] and state["entry_level"] is not None:
+        all_trades.append(_make_trade_row(strike_label, state, "OPEN AT EOD", 0.0, "EOD Open"))
+
     return all_trades, state
