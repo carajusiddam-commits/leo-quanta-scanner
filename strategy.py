@@ -116,15 +116,13 @@ def process_strike_incremental(
     first_bar_max_pts: float = 20.0,
 ) -> tuple[list[dict], dict]:
     """
-    LEO Quanta Entry Logic (No Pivot Entry Triggers):
-    - First candle of day (bar_index == 0): if range > first_bar_max_pts (20 pts), skip using it as anchor/entry.
-    - Lower candle sets day_low & low_bar_high (SL = day_low clamped by max_sl_pct).
-    - 2nd candle (bars_since_low == 1): if above lower candle (high > low_bar_high, low >= day_low), entry = high.
-      If between lower candle (low >= day_low and high <= low_bar_high), skip 2nd and check 3rd.
-    - 3rd candle (bars_since_low == 2): if above lower candle (high > low_bar_high, low >= day_low), entry = high.
-      If between lower candle, check 4th.
-    - 4th candle (bars_since_low == 3): if above lower candle (high > low_bar_high, low >= day_low), entry = high.
-      If 4th also doesn't form entry, skip setup from that low with zero cooling period.
+    - First candle of day (bar_index == 0): if (high - low) > first_bar_max_pts (20 pts),
+      skip using it as lower candle or entry trigger; next candle sets the lower candle.
+    - Lower candle sets day_low & low_bar_high.
+    - If next candle falls lower (l < day_low), that new lower candle becomes the base.
+    - 2nd / 3rd / 4th candles after lower candle: if above lower candle (l >= day_low and h > low_bar_high)
+      and inside chain holds, triggers entry = h with SL = day_low (clamped by max_sl_pct).
+    - If 4th candle also has no entry, skips setup with zero cooling period.
     """
     if df is None or df.empty:
         return list(state.get("closed_trades", [])), state
@@ -167,7 +165,6 @@ def process_strike_incremental(
     state.setdefault("is_perfect", False)
     state.setdefault("closed_trades", [])
 
-    # Max 3 bars after low candle => up to 4th candle (bars_since_low in 1, 2, 3)
     max_step_after_low = min(max(1, int(max_wait_candles)), 3)
 
     for idx, row in new_df.iterrows():
@@ -177,14 +174,14 @@ def process_strike_incremental(
         ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
-        # 1. Cooling period countdown (only when at least 1 real entry occurred)
+        # 1. Cooling period countdown (only after at least 1 real entry)
         if state["entry_count"] > 0 and state["cooldown_counter"] > 0:
             state["cooldown_counter"] -= 1
         elif state["entry_count"] == 0:
             state["cooldown_counter"] = 0
             state["sl_cooldown_level"] = None
 
-        # 2. Active trade management (Target Hit / SL Hit / Auto-Hide Weak)
+        # 2. Active trade management
         if state["trade_active"]:
             state["max_active_high"] = max(state["max_active_high"], h) if state["max_active_high"] is not None else h
             if h >= state["target_price"]:
@@ -216,7 +213,8 @@ def process_strike_incremental(
                         _make_trade_row(strike_label, state, "SL HIT", -state["exact_risk"], ts)
                     )
 
-                if state["day_low"] is None or l < state["day_low"]:
+                is_first_bar_oversized = (i == 0) and ((h - l) > first_bar_max_pts)
+                if not is_first_bar_oversized and (state["day_low"] is None or l < state["day_low"]):
                     _set_low_anchor(state, i, h, l, o, c)
                 else:
                     state["confirmed"] = True
@@ -232,20 +230,19 @@ def process_strike_incremental(
         if state["entry_count"] > 0 and state["sl_cooldown_level"] is not None and l <= state["sl_cooldown_level"]:
             state["sl_cooldown_level"] = None
 
-        # 4. Lower candle tracking (skip 1st candle of day if range > 20 pts)
-        is_first_bar_too_big = (i == 0) and ((h - l) > first_bar_max_pts)
-        if not state["trade_active"] and not is_first_bar_too_big:
+        # 4. Lower candle tracking: if 1st candle > 20 pts, skip it and let next candle set lower candle
+        is_first_bar_oversized = (i == 0) and ((h - l) > first_bar_max_pts)
+        if not state["trade_active"] and not is_first_bar_oversized:
             if state["day_low"] is None or l < state["day_low"]:
                 _set_low_anchor(state, i, h, l, o, c)
 
-        # 5. Entry evaluation on 2nd (bar+1), 3rd (bar+2), or 4th (bar+3) candle
+        # 5. Entry evaluation on 2nd, 3rd, or 4th candle after lower candle
         bars_since_low = (i - state["low_bar"]) if state["low_bar"] is not None else 0
         candle_color_ok = (not require_green) or (c > o)
         no_cooldown = (state["entry_count"] == 0) or (
             state["cooldown_counter"] == 0 and state["sl_cooldown_level"] is None
         )
 
-        # For 3rd & 4th candles, require prior step(s) to have stayed inside lower candle
         prior_inside_ok = (bars_since_low == 1) or bool(state.get("inside_chain_ok", False))
         above_lower_candle = (
             (state["day_low"] is not None)
@@ -256,7 +253,8 @@ def process_strike_incremental(
 
         triggered = False
         if (
-            not state["trade_active"]
+            not is_first_bar_oversized
+            and not state["trade_active"]
             and not state["confirmed"]
             and state["day_low"] is not None
             and state["low_bar_high"] is not None
@@ -285,7 +283,7 @@ def process_strike_incremental(
                 cond2_hammer = bool(state.get("low_bar_hammer", False))
                 cond3_unclamped = (not require_unclamped_sl) or (effective_sl == state["day_low"])
 
-                candle_num = bars_since_low + 1  # 2nd, 3rd, or 4th candle
+                candle_num = bars_since_low + 1
                 state["confirmed"] = True
                 state["trade_active"] = True
                 state["entry_count"] += 1
@@ -302,7 +300,6 @@ def process_strike_incremental(
                 state["entry_mode"] = f"C{candle_num} Lower Break"
                 state["is_perfect"] = bool(cond1_above_p and cond2_hammer and cond3_unclamped)
 
-        # If not triggered on 2nd or 3rd candle, check if candle is inside lower candle to allow next candle
         if not state["trade_active"] and not state["confirmed"] and not triggered and state["day_low"] is not None:
             if bars_since_low in (1, 2):
                 is_inside_lower = (l >= state["day_low"]) and (
@@ -310,7 +307,7 @@ def process_strike_incremental(
                 )
                 state["inside_chain_ok"] = bool(prior_inside_ok and is_inside_lower)
 
-        # 6. If 4th candle (max_step_after_low) finishes without entry -> skip setup with NO cooling period
+        # 6. If 4th candle finishes without entry -> skip setup with NO cooling period
         if (
             not state["trade_active"]
             and not state["confirmed"]
