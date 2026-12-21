@@ -50,7 +50,7 @@ from strategy import init_strike_state, process_strike_incremental
 from ui_v2 import inject_v2_theme, render_v2_strike_table, render_v2_trade_log
 
 st.set_page_config(
-    page_title="LEO QUANTA — Live DhanHQ / NSE Scanner",
+    page_title="LEO QUANTA — Live DhanHQ / NIFTY Scanner",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -221,6 +221,11 @@ else:
     dhan_client_id = (dhan_client_id or "").strip()
     dhan_access_token = (dhan_access_token or "").strip()
 
+if st.session_state.get("dhan_client_id"):
+    dhan_client_id = str(st.session_state["dhan_client_id"]).strip()
+if st.session_state.get("dhan_access_token"):
+    dhan_access_token = str(st.session_state["dhan_access_token"]).strip()
+
 with st.sidebar:
     with st.expander("👤 Account & Session", expanded=True):
         st.success(f"Logged in as **{auth_user}**")
@@ -231,7 +236,13 @@ with st.sidebar:
             _clear_scan_caches()
             st.rerun()
         if st.button("Logout", use_container_width=True):
-            for k in ("auth_user", "token_verified", "lq_cred_dhan_access_token"):
+            for k in (
+                "auth_user",
+                "token_verified",
+                "dhan_client_id",
+                "dhan_access_token",
+                "lq_cred_dhan_access_token",
+            ):
                 st.session_state.pop(k, None)
             st.rerun()
 
@@ -289,11 +300,11 @@ with st.expander("🔑 DhanHQ Login & Scanner Controls", expanded=not dhan_conne
     with c_btn:
         st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
         if st.button("Connect DhanHQ", use_container_width=True, key="main_dhan_connect"):
-            st.session_state["dhan_client_id"] = main_cid.strip()
-            st.session_state["dhan_access_token"] = main_tok.strip()
-            st.session_state["lq_cred_cid"] = main_cid.strip()
-            st.session_state["lq_cred_tok"] = main_tok.strip()
-            st.session_state["token_verified"] = bool(main_cid.strip() and main_tok.strip())
+            cid_val = main_cid.strip()
+            tok_val = main_tok.strip()
+            st.session_state["dhan_client_id"] = cid_val
+            st.session_state["dhan_access_token"] = tok_val
+            st.session_state["token_verified"] = bool(cid_val and tok_val)
             _clear_scan_caches()
             st.rerun()
 
