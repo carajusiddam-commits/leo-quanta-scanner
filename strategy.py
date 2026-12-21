@@ -140,6 +140,14 @@ def _make_trade_row(strike_label: str, state: dict, status: str, pnl: float, exi
     }
 
 
+def _is_915_bar(ts) -> bool:
+    try:
+        t = pd.Timestamp(ts)
+        return t.hour == 9 and t.minute == 15
+    except Exception:
+        return False
+
+
 def process_strike_incremental(
     df: pd.DataFrame,
     strike_label: str,
@@ -160,16 +168,8 @@ def process_strike_incremental(
     require_unclamped_sl: bool = True,
     min_premium: float = 100.0,
     max_premium: float = 200.0,
+    big_915_points: float = 25.0,
 ) -> tuple[list[dict], dict]:
-    """
-    Every-minute LEO Quanta evaluation per strike (CE/PE):
-    - Checks new 1-minute bars incrementally.
-    - Tracks day_high when moving up; evaluates low strictly when price drops to a new low (l < day_low)
-      while comparing against previous low (prev_day_low).
-    - Enforces cooling period rules after an entry occurs.
-    - Skips duplicate entry at the exact same timestamp (ts == last_entry_ts) on the same strike,
-      while allowing entries at different timestamps or on other strikes.
-    """
     if df is None or df.empty:
         return list(state.get("closed_trades", [])), state
 
@@ -221,10 +221,13 @@ def process_strike_incremental(
         ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
-        # Track day high when moving upward
+        # If 9:15 candle is big (> big_915_points), skip ONLY that 9:15 candle for the day
+        is_first_or_915 = (i == 0) or _is_915_bar(ts)
+        if is_first_or_915 and ((h - l) > big_915_points):
+            continue
+
         state["day_high"] = h if state["day_high"] is None else max(state["day_high"], h)
 
-        # Cooling period ONLY counts down when at least one real entry occurred
         if state["entry_count"] > 0 and state["cooldown_counter"] > 0:
             state["cooldown_counter"] -= 1
         elif state["entry_count"] == 0:
@@ -282,7 +285,6 @@ def process_strike_incremental(
         if state["entry_count"] > 0 and state["sl_cooldown_level"] is not None and l <= state["sl_cooldown_level"]:
             state["sl_cooldown_level"] = None
 
-        # Evaluate low strictly when price drops to a new low (or initial bar) while flat
         if not state["trade_active"] and (state["day_low"] is None or l < state["day_low"]):
             if state["day_low"] is not None:
                 state["prev_day_low"] = state["day_low"]
