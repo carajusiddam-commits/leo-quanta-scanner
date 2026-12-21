@@ -171,7 +171,16 @@ def process_strike_incremental(
     min_premium: float = 100.0,
     max_premium: float = 200.0,
     big_915_points: float = 25.0,
+    blocked_timestamps: set | None = None,
 ) -> tuple[list[dict], dict]:
+    """
+    LEO Quanta incremental strike engine:
+    - Excludes the 9:15 candle from day-low / setup tracking ONLY for that day if (high - low) > big_915_points.
+    - Tracks day low as price moves down; when a subsequent candle (1..max_wait_candles) breaks above low_bar_high
+      (or reclaims a swept pivot), forms entry signal with SL at low candle low (subject to max_sl_pct).
+    - Only takes entry when premium is within [min_premium, max_premium] (100..200).
+    - Rejects duplicate entries at the exact same timestamp (on the same strike or in blocked_timestamps).
+    """
     if df is None or df.empty:
         return list(state.get("closed_trades", [])), state
 
@@ -223,7 +232,7 @@ def process_strike_incremental(
         ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
-        # If 9:15 candle is big (> big_915_points), skip ONLY that 9:15 candle for the day
+        # Exclude 9:15 candle for that day ONLY if its range exceeds big_915_points (25 pts)
         is_first_or_915 = (i == 0) or _is_915_bar(ts)
         if is_first_or_915 and ((h - l) > big_915_points):
             continue
@@ -245,7 +254,6 @@ def process_strike_incremental(
                 state["trade_active"] = False
                 state["cooldown_counter"] = cooldown_period
                 state["max_active_high"] = None
-                # Arm fresh setup tracking from current bar after target
                 state["prev_day_low"] = state["day_low"]
                 state["day_low"] = l
                 state["low_bar_high"] = h
@@ -278,7 +286,6 @@ def process_strike_incremental(
                         _make_trade_row(strike_label, state, "SL HIT", -state["exact_risk"], ts)
                     )
 
-                # Allow next swing/low setup after SL hit
                 state["prev_day_low"] = state["day_low"]
                 state["day_low"] = l if (state["day_low"] is None or l < state["day_low"]) else state["day_low"]
                 state["low_bar_high"] = h
@@ -311,7 +318,10 @@ def process_strike_incremental(
         no_cooldown_active = (state["entry_count"] == 0) or (
             state["cooldown_counter"] == 0 and state["sl_cooldown_level"] is None
         )
-        same_time_same_strike = (state.get("last_entry_ts") is not None) and (ts == state.get("last_entry_ts"))
+        same_time_blocked = (
+            ((state.get("last_entry_ts") is not None) and (ts == state.get("last_entry_ts")))
+            or (blocked_timestamps is not None and ts in blocked_timestamps)
+        )
 
         mode_a_trigger = is_sweep_setup and (c > state["swept_pivot"]) and (h > state["swept_pivot"])
         mode_b_trigger = (
@@ -323,7 +333,7 @@ def process_strike_incremental(
         )
 
         if (
-            not same_time_same_strike
+            not same_time_blocked
             and not state["trade_active"]
             and not state["confirmed"]
             and state["day_low"] is not None
@@ -371,6 +381,8 @@ def process_strike_incremental(
                 state["entry_time"] = ts
                 state["entry_mode"] = "Pivot Sweep (A)" if mode_a_trigger else "Direct Breakout (B)"
                 state["is_perfect"] = bool(cond1_above_pivot and cond2_hammer and cond3_sl_is_low)
+                if blocked_timestamps is not None:
+                    blocked_timestamps.add(ts)
 
         if (
             not state["trade_active"]
@@ -389,3 +401,35 @@ def process_strike_incremental(
         all_trades.append(_make_trade_row(strike_label, state, "OPEN AT EOD", 0.0, "EOD Open"))
 
     return all_trades, state
+
+
+def process_all_strikes_incremental(
+    strikes_data: dict[str, pd.DataFrame],
+    states: dict[str, dict],
+    **kwargs,
+) -> tuple[list[dict], dict[str, dict]]:
+    """
+    Runs all strikes (CE and PE) in priority order so that at any exact timestamp,
+    only the first valid strike is selected and simultaneous entries at that exact timestamp
+    on other strikes are rejected, while later timestamps can still trigger entries.
+    """
+    blocked_ts: set = set()
+    for st in states.values():
+        if st.get("last_entry_ts") is not None:
+            blocked_ts.add(st["last_entry_ts"])
+
+    combined_trades: list[dict] = []
+    for strike_label, df in strikes_data.items():
+        if strike_label not in states:
+            continue
+        trades, updated_state = process_strike_incremental(
+            df=df,
+            strike_label=strike_label,
+            state=states[strike_label],
+            blocked_timestamps=blocked_ts,
+            **kwargs,
+        )
+        states[strike_label] = updated_state
+        combined_trades.extend(trades)
+
+    return combined_trades, states
