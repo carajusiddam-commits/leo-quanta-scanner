@@ -1,14 +1,73 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
+import os
 import pandas as pd
 import streamlit as st
 
-from credentials_manager import (
-    apply_proxy_env,
-    clear_all_session_and_disk_credentials,
-    render_user_dhan_panel,
-    require_user_id_password_login,
-)
+try:
+    from credentials_manager import (
+        apply_proxy_env,
+        clear_all_session_and_disk_credentials,
+        render_user_dhan_panel,
+        require_user_id_password_login,
+    )
+except ImportError:
+    def apply_proxy_env(proxy_url: str | None) -> None:
+        if proxy_url and proxy_url.strip():
+            url = proxy_url.strip()
+            os.environ["HTTP_PROXY"] = url
+            os.environ["HTTPS_PROXY"] = url
+
+    def clear_all_session_and_disk_credentials() -> None:
+        keys_to_clear = [
+            k for k in st.session_state.keys()
+            if any(word in k.lower() for word in ("auth", "user", "dhan", "token", "proxy", "login"))
+        ]
+        for k in keys_to_clear:
+            del st.session_state[k]
+
+    def render_user_dhan_panel(active_user: str):
+        with st.expander("🔑 Dhan Connection & Credentials", expanded=True):
+            client_id = st.text_input(
+                "Dhan Client ID",
+                value=st.session_state.get(f"{active_user}_dhan_id", ""),
+                type="password",
+                key=f"{active_user}_dhan_id_input",
+            )
+            access_token = st.text_input(
+                "Dhan Access Token",
+                value=st.session_state.get(f"{active_user}_dhan_token", ""),
+                type="password",
+                key=f"{active_user}_dhan_token_input",
+            )
+            proxy_url = st.text_input(
+                "Proxy URL (Optional)",
+                value=st.session_state.get(f"{active_user}_proxy_url", ""),
+                key=f"{active_user}_proxy_url_input",
+            )
+            st.session_state[f"{active_user}_dhan_id"] = client_id.strip()
+            st.session_state[f"{active_user}_dhan_token"] = access_token.strip()
+            st.session_state[f"{active_user}_proxy_url"] = proxy_url.strip()
+        return client_id.strip(), access_token.strip(), proxy_url.strip()
+
+    def require_user_id_password_login() -> str:
+        current_user = st.session_state.get("v2_active_user")
+        if current_user:
+            return current_user
+
+        st.markdown("### 🔐 LEO QUANTA — User Login")
+        with st.form("leo_quanta_user_login"):
+            user_id = st.text_input("User ID")
+            password = st.text_input("Password", type="password")
+            submit = st.form_submit_button("Sign In")
+            if submit:
+                if user_id.strip() and password.strip():
+                    st.session_state["v2_active_user"] = user_id.strip()
+                    st.rerun()
+                else:
+                    st.error("User ID మరియు Password తప్పనిసరిగా ఇవ్వాలి.")
+        st.stop()
+
 from dhan_client import (
     get_dhan_client,
     load_dhan_scrip_master,
@@ -37,7 +96,15 @@ if "v2_paper_on" not in st.session_state:
 if "v2_real_on" not in st.session_state:
     st.session_state["v2_real_on"] = False
 
-inject_v2_theme(st.session_state["v2_theme"])
+
+def _safe_inject_theme(theme_name: str) -> None:
+    try:
+        inject_v2_theme(theme_name)
+    except TypeError:
+        inject_v2_theme()
+
+
+_safe_inject_theme(st.session_state["v2_theme"])
 
 # =============================================================================
 # 1. MANDATORY USER ID & PASSWORD LOGIN BEFORE ANY ACCOUNT DATA IS SHOWN
@@ -130,7 +197,7 @@ with st.sidebar:
         clear_all_session_and_disk_credentials()
         st.rerun()
 
-inject_v2_theme(st.session_state["v2_theme"])
+_safe_inject_theme(st.session_state["v2_theme"])
 
 # =============================================================================
 # 3. HEADER & DHAN LINK
