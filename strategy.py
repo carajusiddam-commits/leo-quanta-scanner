@@ -56,6 +56,37 @@ def has_clean_clearance_above_pivot(low_val: float, pivots: list[float], min_buf
     return nearest_below is None or ((low_val - nearest_below) >= min_buffer)
 
 
+def select_strikes_in_premium_range(
+    strikes_with_ltp: list[tuple[int, str, float]],
+    atm_strike: int,
+    step: int = 50,
+    max_steps_away: int = 10,
+    min_prem: float = 100.0,
+    max_prem: float = 200.0,
+) -> list[tuple[int, str, float]]:
+    ltp_map = {(int(s), str(opt_type).upper()): float(ltp) for s, opt_type, ltp in strikes_with_ltp}
+    selected: list[tuple[int, str, float]] = []
+    seen: set[tuple[int, str]] = set()
+
+    offsets = [0]
+    for k in range(1, max_steps_away + 1):
+        offsets.append(k * step)
+        offsets.append(-k * step)
+
+    for off in offsets:
+        target_strike = int(atm_strike) + off
+        for opt_type in ("CE", "PE"):
+            key = (target_strike, opt_type)
+            if key in seen or key not in ltp_map:
+                continue
+            prem = ltp_map[key]
+            if min_prem <= prem <= max_prem:
+                seen.add(key)
+                selected.append((target_strike, opt_type, prem))
+
+    return selected
+
+
 def init_strike_state(prev_high: float, prev_low: float, prev_close: float) -> dict:
     pivots = compute_pivots(prev_high, prev_low, prev_close)
     return {
@@ -124,15 +155,9 @@ def process_strike_incremental(
     auto_hide_weak: bool = True,
     require_green: bool = True,
     require_unclamped_sl: bool = True,
+    min_premium: float = 100.0,
+    max_premium: float = 200.0,
 ) -> tuple[list[dict], dict]:
-    """
-    100% aligned with BUSINESSMAN — Smart Levels (Pine Script v6) LEO Quanta logic:
-    - Mode A (Pivot Sweep): Day low dips below a pivot (within max_sweep_depth) -> triggers when a
-      green candle (if require_green) reclaims above that pivot (close > swept_pivot and high > swept_pivot).
-    - Mode B (Direct Breakout): Day low has >= min_buffer_above_pivot clearance above nearest pivot below
-      -> triggers on candle 1..max_wait_candles after low when high > low_bar_high (and low >= day_low).
-    - No cooling period when no entry forms.
-    """
     if df is None or df.empty:
         return list(state.get("closed_trades", [])), state
 
@@ -181,7 +206,6 @@ def process_strike_incremental(
         ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
-        # Cooling period ONLY counts down when at least one real entry occurred
         if state["entry_count"] > 0 and state["cooldown_counter"] > 0:
             state["cooldown_counter"] -= 1
         elif state["entry_count"] == 0:
@@ -238,7 +262,6 @@ def process_strike_incremental(
         if state["entry_count"] > 0 and state["sl_cooldown_level"] is not None and l <= state["sl_cooldown_level"]:
             state["sl_cooldown_level"] = None
 
-        # Day-low tracking from bar 0 onwards
         if not state["trade_active"] and (state["day_low"] is None or l < state["day_low"]):
             state["day_low"] = l
             state["low_bar_high"] = h
@@ -276,6 +299,9 @@ def process_strike_incremental(
             and candle_color_ok
         ):
             entry_level = h
+            if not (min_premium <= entry_level <= max_premium):
+                continue
+
             pot_sl_pct = ((entry_level - state["day_low"]) / entry_level) * 100.0 if entry_level > 0 else 0.0
             effective_sl = (
                 entry_level * (1.0 - max_sl_pct / 100.0) if pot_sl_pct > max_sl_pct else state["day_low"]
@@ -309,7 +335,6 @@ def process_strike_incremental(
                 state["entry_mode"] = "Pivot Sweep (A)" if mode_a_trigger else "Direct Breakout (B)"
                 state["is_perfect"] = bool(cond1_above_pivot and cond2_hammer and cond3_sl_is_low)
 
-        # If window closes without forming an entry: hide cleanly AND apply NO cooling period
         if (
             not state["trade_active"]
             and not state["confirmed"]
