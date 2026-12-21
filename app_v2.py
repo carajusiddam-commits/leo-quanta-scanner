@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 import inspect
+import re
 import pandas as pd
 import streamlit as st
 
@@ -49,7 +50,7 @@ from strategy import init_strike_state, process_strike_incremental
 from ui_v2 import inject_v2_theme, render_v2_strike_table, render_v2_trade_log
 
 st.set_page_config(
-    page_title="LEO QUANTA — Live DhanHQ / NIFTY Scanner",
+    page_title="LEO QUANTA — Live DhanHQ / NSE Scanner",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -121,6 +122,29 @@ def _extract_hhmm(val) -> str:
     return s[:5] if len(s) >= 5 else "00:00"
 
 
+def _parse_strike_num(label: str, fallback: float = 0.0) -> float:
+    m = re.search(r"(\d+(?:\.\d+)?)(?:CE|PE)$", str(label))
+    if m:
+        return float(m.group(1))
+    return fallback
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _cached_dhan_funds(client_id: str, access_token: str):
+    cid = (client_id or "").strip()
+    tok = (access_token or "").strip()
+    if not (cid and tok):
+        return 0.0, 0.0, False
+    try:
+        dhan = get_dhan_client(cid, tok)
+        if dhan is None:
+            return 0.0, 0.0, False
+        avail, utilized, _ = fetch_fund_limits(dhan)
+        return float(avail or 0.0), float(utilized or 0.0), True
+    except Exception:
+        return 0.0, 0.0, False
+
+
 def safe_dhan_session(client_id: str, access_token: str):
     cid = (client_id or "").strip()
     tok = (access_token or "").strip()
@@ -130,10 +154,18 @@ def safe_dhan_session(client_id: str, access_token: str):
         dhan = get_dhan_client(cid, tok)
         if dhan is None:
             return None, 0.0, 0.0, False
-        avail, utilized, _ = fetch_fund_limits(dhan)
-        return dhan, float(avail or 0.0), float(utilized or 0.0), True
+        avail, utilized, ok = _cached_dhan_funds(cid, tok)
+        return dhan, avail, utilized, ok
     except Exception:
         return None, 0.0, 0.0, False
+
+
+def _clear_scan_caches():
+    for fn in (cached_intraday_candles, _cached_dhan_funds):
+        try:
+            fn.clear()
+        except Exception:
+            pass
 
 
 # =============================================================================
@@ -196,10 +228,7 @@ with st.sidebar:
         if creds.get("proxy_url"):
             st.caption("🌐 Static IP Proxy: Active")
         if st.button("🔄 Refresh Live Data", use_container_width=True):
-            try:
-                cached_intraday_candles.clear()
-            except Exception:
-                pass
+            _clear_scan_caches()
             st.rerun()
         if st.button("Logout", use_container_width=True):
             for k in ("auth_user", "token_verified", "lq_cred_dhan_access_token"):
@@ -209,7 +238,7 @@ with st.sidebar:
 _safe_theme(st.session_state.get("v2_theme", "Day Mode"))
 
 # =============================================================================
-# 2. HEADER & MODE TOGGLES
+# 2. HEADER & STATUS BAR
 # =============================================================================
 _, _, _, dhan_connected = safe_dhan_session(dhan_client_id, dhan_access_token)
 market_open = is_nse_market_open()
@@ -219,19 +248,20 @@ active_mode = (
     else ("PAPER" if st.session_state.get("v2_paper_on") else "OFF")
 )
 bot_running = active_mode in ("PAPER", "REAL")
+now_ist_str = datetime.now(IST).strftime("%d %b %Y • %H:%M:%S IST")
 
 st.markdown(
     f"""
     <div class="v2-header">
         <div>
             <p class="v2-title">LEO QUANTA ⚡</p>
-            <p class="v2-subtitle">LIVE DHANHQ / NSE AUTO-TRADING BOT</p>
+            <p class="v2-subtitle">LIVE DHANHQ / NSE AUTO-TRADING BOT • {now_ist_str}</p>
         </div>
         <div class="v2-pills">
-            <span class="v2-pill {'green' if bot_running else 'orange'}">{'BOT RUNNING' if bot_running else 'BOT PAUSED'}</span>
+            <span class="v2-pill {'green' if bot_running else 'orange'}">{'BOT RUNNING (' + active_mode + ')' if bot_running else 'BOT PAUSED'}</span>
             <span class="v2-pill {'green' if dhan_connected else 'red'}">{'DHAN CONNECTED' if dhan_connected else 'DHAN DISCONNECTED'}</span>
             <span class="v2-pill {'green' if market_open else 'red'}">{'MARKET OPEN' if market_open else 'MARKET CLOSED'}</span>
-            <span class="v2-pill blue" id="active-idx-pill">NIFTY</span>
+            <span class="v2-pill blue">{st.session_state.get("main_index_choice", "NIFTY")}</span>
         </div>
     </div>
     <div class="v2-philosophy">
@@ -243,7 +273,7 @@ st.markdown(
 )
 
 # =============================================================================
-# 3. MAIN-SCREEN DHANHQ LOGIN & NIFTY SCANNER CONTROLS
+# 3. MAIN-SCREEN DHANHQ LOGIN & SCANNER CONTROLS
 # =============================================================================
 with st.expander("🔑 DhanHQ Login & Scanner Controls", expanded=not dhan_connected):
     c_cid, c_tok, c_btn = st.columns([2, 3, 1.2])
@@ -264,10 +294,7 @@ with st.expander("🔑 DhanHQ Login & Scanner Controls", expanded=not dhan_conne
             st.session_state["lq_cred_cid"] = main_cid.strip()
             st.session_state["lq_cred_tok"] = main_tok.strip()
             st.session_state["token_verified"] = bool(main_cid.strip() and main_tok.strip())
-            try:
-                cached_intraday_candles.clear()
-            except Exception:
-                pass
+            _clear_scan_caches()
             st.rerun()
 
 if main_cid.strip() and main_tok.strip():
@@ -298,23 +325,22 @@ with s_col4:
 with s_col5:
     num_otm_itm = st.slider("Strikes Each Side", 1, 10, 5, key="main_num_otm_itm")
 
-f_col1, f_col2, f_col3, f_col4 = st.columns([1.3, 1.3, 1.6, 1.2])
+f_col1, f_col2, f_col3, f_col4, f_col5 = st.columns([1.2, 1.2, 1.2, 1.6, 1.2])
 with f_col1:
     price_min = st.number_input("Min 9:15 Price (₹)", value=100, step=10, key="main_price_min")
 with f_col2:
     price_max = st.number_input("Max 9:15 Price (₹)", value=200, step=10, key="main_price_max")
 with f_col3:
+    side_filter = st.selectbox("Option Side", ["BOTH", "CE", "PE"], index=0, key="main_side_filter")
+with f_col4:
     st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
     filter_only_range = st.checkbox(
         f"Show ONLY ₹{price_min}–₹{price_max}", value=False, key="main_filter_only_range"
     )
-with f_col4:
+with f_col5:
     st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
     if st.button("⚡ Scan Now", use_container_width=True, key="main_scan_now"):
-        try:
-            cached_intraday_candles.clear()
-        except Exception:
-            pass
+        _clear_scan_caches()
         st.rerun()
 
 lot_size = 65 if index_choice == "NIFTY" else 20
@@ -325,6 +351,12 @@ with t_col1:
 with t_col2:
     st.toggle("💸 Real Trade Mode (DhanHQ Live Orders)", key="v2_real_on", on_change=_on_v2_real)
 
+if active_mode == "REAL":
+    st.warning(
+        f"💸 **REAL TRADE MODE ACTIVE** — Live DhanHQ orders will be placed with Max Risk ₹{risk_per_trade:,}/trade "
+        f"and Auto-SL = **{'ON' if auto_sl_live else 'OFF'}**."
+    )
+
 # =============================================================================
 # 4. LIVE SCANNER FRAGMENT
 # =============================================================================
@@ -334,7 +366,6 @@ auto_interval = "10s" if market_open else None
 @st.fragment(run_every=auto_interval)
 def live_v2_panel():
     dhan, avail_bal, utilized_amt, cur_conn = safe_dhan_session(dhan_client_id, dhan_access_token)
-    is_live_now = is_nse_market_open()
     df_sum = pd.DataFrame()
     df_trades = pd.DataFrame()
 
@@ -370,9 +401,10 @@ def live_v2_panel():
                 manual_atm,
             )
             strikes = [atm_strike + i * strike_step for i in range(-num_otm_itm, num_otm_itm + 1)]
+            opt_types = ["CE", "PE"] if side_filter == "BOTH" else [side_filter]
             tasks = []
             for s in strikes:
-                for opt_type in ["CE", "PE"]:
+                for opt_type in opt_types:
                     m = opt_df[
                         (opt_df["STRIKE"] == float(s)) & (opt_df["SEM_OPTION_TYPE"] == opt_type)
                     ]
@@ -402,7 +434,7 @@ def live_v2_panel():
                         and not res[4].empty
                     ):
                         fetched_results.append(res)
-            fetched_results.sort(key=lambda x: x[1])
+            fetched_results.sort(key=lambda x: (_parse_strike_num(x[1], float(x[2])), x[3]))
 
             all_trades, strike_summary = [], []
             for sec_id, label, s, opt_type, df_intraday in fetched_results:
@@ -450,6 +482,7 @@ def live_v2_panel():
                 )
                 strike_summary.append(
                     {
+                        "_strike_num": float(s),
                         "Strike": label,
                         "Type": opt_type,
                         "Tag": tag,
@@ -482,7 +515,12 @@ def live_v2_panel():
                     execute_entries_auto(df_trades, active_mode, dhan, date_str, auto_sl_live)
 
             if strike_summary:
-                df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
+                df_sum = (
+                    pd.DataFrame(strike_summary)
+                    .sort_values(by=["_strike_num", "Type"])
+                    .drop(columns=["_strike_num"])
+                    .reset_index(drop=True)
+                )
         except Exception as exc:
             st.error(f"Error while scanning strikes: {exc}")
 
@@ -647,6 +685,3 @@ def live_v2_panel():
 
 
 live_v2_panel()
-```[cite: 8]
-
-The attached file **`app_v2_4.py`** also contains this exact code ready to save or rename to `app_v2.py`[cite: 8]. If you hit a runtime error when running it, paste the exact traceback here and I will fix that module or line directly.
