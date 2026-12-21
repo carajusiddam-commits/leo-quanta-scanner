@@ -106,7 +106,9 @@ def _make_trade_row(strike_label: str, state: dict, status: str, pnl: float, exi
     }
 
 
-def _reset_low_anchor(state: dict, bar_i: int, h: float, l: float, o: float, c: float, pivots: list[float], max_sweep_depth: float) -> None:
+def _reset_low_anchor(
+    state: dict, bar_i: int, h: float, l: float, o: float, c: float, pivots: list[float], max_sweep_depth: float
+) -> None:
     state["day_low"] = l
     state["low_bar_high"] = h
     state["low_bar"] = bar_i
@@ -128,18 +130,19 @@ def process_strike_incremental(
     max_sweep_depth: float = 15.0,
     pivot_reclaim_window: int = 8,
     min_buffer_above_pivot: float = 5.0,
-    max_wait_candles: int = 3,  # Up to 4th candle = 1st, 2nd, 3rd bar after low candle (bars_since_low 1..3)
+    max_wait_candles: int = 3,
     cooldown_period: int = 5,
     sl_cooldown_pct: float = 5.0,
     enforce_cooldown_move_pct: float = 1.0,
     auto_hide_weak: bool = True,
     require_green: bool = True,
     require_unclamped_sl: bool = True,
+    skip_first_bar_trigger: bool = True,
 ) -> tuple[list[dict], dict]:
     """
     Evaluates new candles incrementally using sequential inside-candle high breakouts:
     - 2nd candle (bars_since_low == 1): breaks above lower candle high -> Entry = 2nd high.
-      If not breaking and inside lower candle (low >= day_low and high <= low_bar_high), arms 3rd candle.
+      If not breaking and between lower candle (low >= day_low and high <= low_bar_high), arms 3rd candle.
     - 3rd candle (bars_since_low == 2): if 2nd was between lower candle, breaks above 2nd candle high -> Entry = 3rd high.
       If 3rd also between lower candle, arms 4th candle.
     - 4th candle (bars_since_low == 3): if 2nd & 3rd were between lower candle, breaks above 3rd candle high -> Entry = 4th high.
@@ -187,7 +190,6 @@ def process_strike_incremental(
     state.setdefault("is_perfect", False)
     state.setdefault("closed_trades", [])
 
-    # Cap max_wait_candles to 3 bars after low candle (which corresponds to the 4th candle in sequence)
     effective_max_wait = min(int(max_wait_candles), 3)
 
     for idx, row in new_df.iterrows():
@@ -197,14 +199,12 @@ def process_strike_incremental(
         ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
-        # 1. Cooldown countdown (only when at least 1 real entry occurred)
         if state["entry_count"] > 0 and state["cooldown_counter"] > 0:
             state["cooldown_counter"] -= 1
         elif state["entry_count"] == 0:
             state["cooldown_counter"] = 0
             state["sl_cooldown_level"] = None
 
-        # 2. Active trade management
         if state["trade_active"]:
             state["max_active_high"] = max(state["max_active_high"], h) if state["max_active_high"] is not None else h
             if h >= state["target_price"]:
@@ -249,15 +249,12 @@ def process_strike_incremental(
                 state["target_price"] = None
                 state["max_active_high"] = None
 
-        # 3. Clear SL cooldown once price drops to or below sl_cooldown_level
         if state["entry_count"] > 0 and state["sl_cooldown_level"] is not None and l <= state["sl_cooldown_level"]:
             state["sl_cooldown_level"] = None
 
-        # 4. Track new lower candle when flat
         if not state["trade_active"] and (state["day_low"] is None or l < state["day_low"]):
             _reset_low_anchor(state, i, h, l, o, c, pivots, max_sweep_depth)
 
-        # 5. Evaluate 2nd, 3rd, and 4th candle breakout / inside-candle chain
         bars_since_low = (i - state["low_bar"]) if state["low_bar"] is not None else 0
         is_sweep = state["swept_pivot"] is not None
         active_wait_max = pivot_reclaim_window if is_sweep else effective_max_wait
@@ -266,8 +263,16 @@ def process_strike_incremental(
             state["cooldown_counter"] == 0 and state["sl_cooldown_level"] is None
         )
 
-        ref_high = state["prev_step_high"] if state["prev_step_high"] is not None else state["low_bar_high"]
-        chain_ready = (bars_since_low == 1) or state.get("inside_chain_ok", False)
+        # On bars_since_low == 1, compare against lower candle high (low_bar_high);
+        # on bars_since_low in (2, 3), only if prior bar(s) stayed between lower candle, compare against prev_step_high
+        if bars_since_low == 1:
+            ref_high = state["low_bar_high"]
+            chain_ready = True
+        else:
+            ref_high = state["prev_step_high"]
+            chain_ready = bool(state.get("inside_chain_ok", False))
+
+        not_opening_spike_trap = (not skip_first_bar_trigger) or (i > 1)
 
         mode_a = is_sweep and (c > state["swept_pivot"]) and (h > state["swept_pivot"])
         mode_b = (
@@ -280,7 +285,8 @@ def process_strike_incremental(
 
         triggered = False
         if (
-            not state["trade_active"]
+            not_opening_spike_trap
+            and not state["trade_active"]
             and not state["confirmed"]
             and state["day_low"] is not None
             and ref_high is not None
@@ -310,7 +316,7 @@ def process_strike_incremental(
                 cond2_hammer = bool(state.get("low_bar_hammer", False))
                 cond3_unclamped = (not require_unclamped_sl) or (effective_sl == state["day_low"])
 
-                candle_num = bars_since_low + 1  # 2nd, 3rd, or 4th candle
+                candle_num = bars_since_low + 1
                 state["confirmed"] = True
                 state["trade_active"] = True
                 state["entry_count"] += 1
@@ -327,7 +333,6 @@ def process_strike_incremental(
                 state["entry_mode"] = f"C{candle_num} Sweep (A)" if mode_a else f"C{candle_num} Inside-Break (B)"
                 state["is_perfect"] = bool(cond1_above_p and cond2_hammer and cond3_unclamped)
 
-        # Update inside-candle chain for 2nd & 3rd candles when no entry triggered on this bar
         if not state["trade_active"] and not state["confirmed"] and not triggered and state["day_low"] is not None:
             if bars_since_low in (1, 2):
                 is_between_lower = (l >= state["day_low"]) and (
@@ -339,7 +344,6 @@ def process_strike_incremental(
                 else:
                     state["inside_chain_ok"] = False
 
-        # 6. Window expired without entry -> hide setup with NO cooling period
         if (
             not state["trade_active"]
             and not state["confirmed"]
