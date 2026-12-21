@@ -95,6 +95,8 @@ def init_strike_state(prev_high: float, prev_low: float, prev_close: float) -> d
         "pivots": pivots,
         "pivot_p": pivots[0],
         "day_low": None,
+        "prev_day_low": None,
+        "day_high": None,
         "low_bar_high": None,
         "swept_pivot": None,
         "low_bar_hammer": False,
@@ -102,6 +104,7 @@ def init_strike_state(prev_high: float, prev_low: float, prev_close: float) -> d
         "confirmed": False,
         "trade_active": False,
         "entry_count": 0,
+        "last_entry_ts": None,
         "cooldown_counter": 0,
         "sl_cooldown_level": None,
         "entry_level": None,
@@ -158,6 +161,15 @@ def process_strike_incremental(
     min_premium: float = 100.0,
     max_premium: float = 200.0,
 ) -> tuple[list[dict], dict]:
+    """
+    Every-minute LEO Quanta evaluation per strike (CE/PE):
+    - Checks new 1-minute bars incrementally.
+    - Tracks day_high when moving up; evaluates low strictly when price drops to a new low (l < day_low)
+      while comparing against previous low (prev_day_low).
+    - Enforces cooling period rules after an entry occurs.
+    - Skips duplicate entry at the exact same timestamp (ts == last_entry_ts) on the same strike,
+      while allowing entries at different timestamps or on other strikes.
+    """
     if df is None or df.empty:
         return list(state.get("closed_trades", [])), state
 
@@ -176,6 +188,8 @@ def process_strike_incremental(
 
     state.setdefault("bar_index", -1)
     state.setdefault("day_low", None)
+    state.setdefault("prev_day_low", None)
+    state.setdefault("day_high", None)
     state.setdefault("low_bar_high", None)
     state.setdefault("swept_pivot", None)
     state.setdefault("low_bar_hammer", False)
@@ -183,6 +197,7 @@ def process_strike_incremental(
     state.setdefault("confirmed", False)
     state.setdefault("trade_active", False)
     state.setdefault("entry_count", 0)
+    state.setdefault("last_entry_ts", None)
     state.setdefault("cooldown_counter", 0)
     state.setdefault("sl_cooldown_level", None)
     state.setdefault("entry_level", None)
@@ -206,6 +221,10 @@ def process_strike_incremental(
         ts = row[ts_col] if ts_col is not None else idx
         state["last_ts"] = ts
 
+        # Track day high when moving upward
+        state["day_high"] = h if state["day_high"] is None else max(state["day_high"], h)
+
+        # Cooling period ONLY counts down when at least one real entry occurred
         if state["entry_count"] > 0 and state["cooldown_counter"] > 0:
             state["cooldown_counter"] -= 1
         elif state["entry_count"] == 0:
@@ -244,6 +263,7 @@ def process_strike_incremental(
                     )
 
                 if state["day_low"] is None or l < state["day_low"]:
+                    state["prev_day_low"] = state["day_low"]
                     state["day_low"] = l
                     state["low_bar_high"] = h
                     state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
@@ -262,7 +282,10 @@ def process_strike_incremental(
         if state["entry_count"] > 0 and state["sl_cooldown_level"] is not None and l <= state["sl_cooldown_level"]:
             state["sl_cooldown_level"] = None
 
+        # Evaluate low strictly when price drops to a new low (or initial bar) while flat
         if not state["trade_active"] and (state["day_low"] is None or l < state["day_low"]):
+            if state["day_low"] is not None:
+                state["prev_day_low"] = state["day_low"]
             state["day_low"] = l
             state["low_bar_high"] = h
             state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
@@ -277,6 +300,7 @@ def process_strike_incremental(
         no_cooldown_active = (state["entry_count"] == 0) or (
             state["cooldown_counter"] == 0 and state["sl_cooldown_level"] is None
         )
+        same_time_same_strike = (state.get("last_entry_ts") is not None) and (ts == state.get("last_entry_ts"))
 
         mode_a_trigger = is_sweep_setup and (c > state["swept_pivot"]) and (h > state["swept_pivot"])
         mode_b_trigger = (
@@ -288,7 +312,8 @@ def process_strike_incremental(
         )
 
         if (
-            not state["trade_active"]
+            not same_time_same_strike
+            and not state["trade_active"]
             and not state["confirmed"]
             and state["day_low"] is not None
             and state["low_bar_high"] is not None
@@ -322,6 +347,7 @@ def process_strike_incremental(
                 state["confirmed"] = True
                 state["trade_active"] = True
                 state["entry_count"] += 1
+                state["last_entry_ts"] = ts
                 state["entry_level"] = entry_level
                 state["effective_sl"] = effective_sl
                 state["target_price"] = target_price
