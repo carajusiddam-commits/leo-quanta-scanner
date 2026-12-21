@@ -64,27 +64,20 @@ def select_atm_strike(
     spot_915_open: float | None = None,
     manual_strike: int | None = None,
     step: int = 50,
-) -> int | None:
-    """
-    ATM Strike Selection:
-    - "Auto (Previous Day Closing)"
-    - "Auto (9:15 AM Spot Open)"
-    - "Manual"
-    """
+) -> int:
     step = max(1, int(step))
     m = (mode or "").strip()
 
-    if m == "Manual":
-        return int(manual_strike) if manual_strike is not None else None
+    if m == "Manual" and manual_strike is not None:
+        return int(manual_strike)
 
     if m == "Auto (9:15 AM Spot Open)":
         ref = spot_915_open if spot_915_open is not None else prev_close
     else:
-        # "Auto (Previous Day Closing)"
         ref = prev_close if prev_close is not None else spot_915_open
 
     if ref is None:
-        return int(manual_strike) if manual_strike is not None else None
+        return int(manual_strike) if manual_strike is not None else 25750
 
     return int(round(float(ref) / step) * step)
 
@@ -94,11 +87,6 @@ def filter_lowest_level_in_range(
     min_prem: float = 100.0,
     max_prem: float = 200.0,
 ) -> list[dict]:
-    """
-    Among candidates in [min_prem, max_prem] (100 to 200), keep ONLY the one with the
-    lowest level (entry_level) and delete/drop all others.
-    Each dict in `candidates` is expected to have 'entry_level' (float).
-    """
     in_range = [
         c for c in candidates
         if c.get("entry_level") is not None and (min_prem <= float(c["entry_level"]) <= max_prem)
@@ -354,7 +342,6 @@ def process_strike_incremental(
         state["last_ts"] = ts
         prev_bar_ts = ts
 
-        # Skip ONLY the 9:15 candle for that day if its range > big_915_points (25 pts)
         is_915 = _is_915_bar(ts) or (i == 0 and ts_col is None)
         if is_915 and ((h - l) > big_915_points):
             continue
@@ -455,7 +442,7 @@ def process_strike_incremental(
         )
 
         entry_level = h
-        in_range = (min_prem := min_premium) <= entry_level <= (max_prem := max_premium)
+        in_range = min_premium <= entry_level <= max_premium
 
         if (
             not same_time_blocked
@@ -470,11 +457,9 @@ def process_strike_incremental(
             and candle_color_ok
             and in_range
         ):
-            # If coordinated multi-strike filter is active, only the lowest-level strike in 100..200 is allowed
             if allowed_entries_by_ts is not None:
                 winner_strike = allowed_entries_by_ts.get(ts)
                 if winner_strike != strike_label:
-                    # Delete/drop non-lowest candidate strike for this timestamp
                     continue
 
             activated = _activate_entry(
@@ -526,12 +511,6 @@ def process_all_strikes_incremental(
     big_915_points: float = 25.0,
     **kwargs,
 ) -> tuple[list[dict], dict[str, dict]]:
-    """
-    Evaluates all strikes in [min_premium, max_premium] (100 to 200) across timestamps,
-    keeps ONLY the candidate with the lowest level (entry_level) at each timestamp,
-    and deletes/rejects the other strikes.
-    """
-    # Collect candidate triggers per timestamp across all strikes
     candidates_by_ts: dict[object, list[dict]] = {}
 
     for strike_label, df in strikes_data.items():
@@ -635,7 +614,6 @@ def process_all_strikes_incremental(
                 sim_confirmed = True
                 sim_low_high = None
 
-    # Keep ONLY lowest level in [min_premium, max_premium] per timestamp; delete others
     allowed_entries_by_ts: dict[object, str] = {}
     for ts, cands in candidates_by_ts.items():
         chosen = filter_lowest_level_in_range(cands, min_prem=min_premium, max_prem=max_premium)
