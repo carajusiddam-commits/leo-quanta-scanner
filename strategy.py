@@ -169,13 +169,13 @@ def process_strike_incremental(
     max_sl_pct: float = 10.0,
     max_sweep_depth: float = 15.0,
     pivot_reclaim_window: int = 8,
-    min_buffer_above_pivot: float = 0.0,
+    min_buffer_above_pivot: float = 5.0,
     max_wait_candles: int = 4,
     cooldown_period: int = 5,
     sl_cooldown_pct: float = 5.0,
     enforce_cooldown_move_pct: float = 1.0,
     auto_hide_weak: bool = True,
-    require_green: bool = False,
+    require_green: bool = True,
     require_unclamped_sl: bool = True,
     min_premium: float = 100.0,
     max_premium: float = 200.0,
@@ -251,7 +251,7 @@ def process_strike_incremental(
         state["last_ts"] = ts
         prev_bar_ts = ts
 
-        # Skip ONLY the 9:15 candle for that day if its range > big_915_points (25 pts)
+        # Skip ONLY the 9:15 candle for that day if its range exceeds big_915_points (25 pts)
         is_915 = _is_915_bar(ts) or (i == 0 and ts_col is None)
         if is_915 and ((h - l) > big_915_points):
             continue
