@@ -1,13 +1,65 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
+import os
 import pandas as pd
 import streamlit as st
 
-from credentials_manager import (
-    load_saved_credentials,
-    render_credentials_panel,
-    apply_proxy_env,
-)
+try:
+    from credentials_manager import (
+        load_saved_credentials,
+        render_credentials_panel,
+        apply_proxy_env,
+    )
+except ImportError:
+    def load_saved_credentials() -> dict:
+        return {
+            "user_id": st.session_state.get("lq_cred_user_id", ""),
+            "dhan_client_id": st.session_state.get("lq_cred_dhan_client_id", ""),
+            "dhan_access_token": st.session_state.get("lq_cred_dhan_access_token", ""),
+            "proxy_url": st.session_state.get("lq_cred_proxy_url", ""),
+        }
+
+    def apply_proxy_env(proxy_url: str | None) -> None:
+        if proxy_url and str(proxy_url).strip():
+            url = str(proxy_url).strip()
+            os.environ["HTTP_PROXY"] = url
+            os.environ["HTTPS_PROXY"] = url
+
+    def render_credentials_panel(expanded_default: bool = True) -> dict:
+        with st.expander("🔑 Daily Credentials & Static IP", expanded=expanded_default):
+            user_id = st.text_input(
+                "User / Trader ID",
+                value=st.session_state.get("lq_cred_user_id", ""),
+                key="lq_cred_user_id_input",
+            )
+            client_id = st.text_input(
+                "Dhan Client ID",
+                value=st.session_state.get("lq_cred_dhan_client_id", ""),
+                type="password",
+                key="lq_cred_dhan_client_id_input",
+            )
+            access_token = st.text_input(
+                "Dhan Access Token (24h)",
+                value=st.session_state.get("lq_cred_dhan_access_token", ""),
+                type="password",
+                key="lq_cred_dhan_access_token_input",
+            )
+            proxy_url = st.text_input(
+                "TrueIP / Static Proxy URL (Optional)",
+                value=st.session_state.get("lq_cred_proxy_url", ""),
+                key="lq_cred_proxy_url_input",
+            )
+            st.session_state["lq_cred_user_id"] = user_id.strip()
+            st.session_state["lq_cred_dhan_client_id"] = client_id.strip()
+            st.session_state["lq_cred_dhan_access_token"] = access_token.strip()
+            st.session_state["lq_cred_proxy_url"] = proxy_url.strip()
+
+        return {
+            "user_id": st.session_state.get("lq_cred_user_id", ""),
+            "dhan_client_id": st.session_state.get("lq_cred_dhan_client_id", ""),
+            "dhan_access_token": st.session_state.get("lq_cred_dhan_access_token", ""),
+            "proxy_url": st.session_state.get("lq_cred_proxy_url", ""),
+        }
 
 # =============================================================================
 # 0. LOAD SAVED CREDENTIALS & APPLY TRUEIP STATIC IP PROXY BEFORE DHAN IMPORTS
@@ -44,7 +96,15 @@ if "v2_paper_on" not in st.session_state:
 if "v2_real_on" not in st.session_state:
     st.session_state["v2_real_on"] = False
 
-inject_v2_theme(st.session_state["v2_theme"])
+
+def _safe_inject_theme(theme_name: str) -> None:
+    try:
+        inject_v2_theme(theme_name)
+    except TypeError:
+        inject_v2_theme()
+
+
+_safe_inject_theme(st.session_state["v2_theme"])
 
 
 def _on_v2_paper():
@@ -137,7 +197,7 @@ with st.sidebar:
                 st.session_state.pop(k, None)
             st.rerun()
 
-inject_v2_theme(st.session_state["v2_theme"])
+_safe_inject_theme(st.session_state["v2_theme"])
 
 # =============================================================================
 # 3. HEADER & BRAND PHILOSOPHY
