@@ -1,7 +1,7 @@
 import pandas as pd
 
 
-def _is_valid_hammer(
+def is_valid_hammer_candle(
     o: float,
     h: float,
     l: float,
@@ -22,17 +22,20 @@ def _is_valid_hammer(
     return (low_wick >= wick_mult * body_adj) and zero_tip and (body <= max_body_rat * rng)
 
 
+_is_valid_hammer = is_valid_hammer_candle
+
+
 def compute_pivots(ph: float, pl: float, pc: float) -> list[float]:
     p = (ph + pl + pc) / 3.0
     return [
-        p,                      # P
-        2.0 * p - pl,           # R1
-        p + (ph - pl),          # R2
-        2.0 * p - ph,           # S1
-        p - (ph - pl),          # S2
-        pl - 2.0 * (ph - p),    # S3
-        pc,                     # PDC
-        pc / 2.0,               # PDC / 2
+        p,                      # 0: P
+        2.0 * p - pl,           # 1: R1
+        p + (ph - pl),          # 2: R2
+        2.0 * p - ph,           # 3: S1
+        p - (ph - pl),          # 4: S2
+        pl - 2.0 * (ph - p),    # 5: S3
+        pc,                     # 6: PDC
+        pc / 2.0,               # 7: PDC / 2
     ]
 
 
@@ -56,6 +59,142 @@ def has_clean_clearance_above_pivot(low_val: float, pivots: list[float], min_buf
         if lvl is not None and lvl <= low_val:
             nearest_below = lvl if nearest_below is None else max(nearest_below, lvl)
     return nearest_below is None or ((low_val - nearest_below) >= min_buffer)
+
+
+def compute_smart_levels(prev_close: float, sl_points: float = 10.0) -> dict[str, dict[str, float]]:
+    pc = float(prev_close)
+    support = pc / 2.0
+    main_lvl = pc
+    upper = main_lvl + (main_lvl - support)
+    sl_pts = float(sl_points)
+    return {
+        "E1_SUPPORT": {"entry": round(support, 2), "sl": round(support - sl_pts, 2)},
+        "E2_MAIN": {"entry": round(main_lvl, 2), "sl": round(main_lvl - sl_pts, 2)},
+        "E3_UPPER": {"entry": round(upper, 2), "sl": round(upper - sl_pts, 2)},
+    }
+
+
+def is_valid_yellow_candle(
+    o: float,
+    h: float,
+    l: float,
+    c: float,
+    max_range_pct: float = 10.0,
+    mintick: float = 0.05,
+) -> bool:
+    open_ticks = int(round(o / mintick))
+    close_ticks = int(round(c / mintick))
+    high_ticks = int(round(h / mintick))
+    low_ticks = int(round(l / mintick))
+
+    has_upper_wick = high_ticks > max(open_ticks, close_ticks)
+    has_lower_wick = low_ticks < min(open_ticks, close_ticks)
+    range_pct = ((h - l) / h) * 100.0 if h > 0 else 0.0
+    return (
+        high_ticks > low_ticks
+        and not (has_upper_wick and has_lower_wick)
+        and range_pct <= max_range_pct
+    )
+
+
+def evaluate_yellow_candle_session(
+    df: pd.DataFrame,
+    risk_amount: float = 2500.0,
+    lot_size: int = 65,
+    max_range_pct: float = 10.0,
+    mintick: float = 0.05,
+) -> dict:
+    if df is None or df.empty:
+        return {"selected": False, "triggered": False, "entries": [], "net_pnl": 0.0}
+
+    ts_col = next((col for col in ("timestamp", "datetime", "time", "start_time") if col in df.columns), None)
+    selected_idx = None
+    yc_entry = None
+    yc_sl = None
+    yc_risk_d = None
+    yc_qty = 0
+    yc_lots = 0
+    yc_actual_risk = 0.0
+
+    rows = list(df.iterrows())
+    for pos, (_, row) in enumerate(rows):
+        o, h, l, c = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
+        if is_valid_yellow_candle(o, h, l, c, max_range_pct=max_range_pct, mintick=mintick):
+            risk_d = h - l
+            if risk_d > 0:
+                selected_idx = pos
+                yc_entry = h
+                yc_sl = l
+                yc_risk_d = risk_d
+                raw_qty = float(risk_amount) / risk_d
+                yc_lots = max(1, int(raw_qty / lot_size + 0.5))
+                yc_qty = yc_lots * lot_size
+                yc_actual_risk = yc_qty * risk_d
+                break
+
+    if selected_idx is None or yc_entry is None or yc_sl is None or yc_risk_d is None:
+        return {"selected": False, "triggered": False, "entries": [], "net_pnl": 0.0}
+
+    trade_open = False
+    armed = True
+    triggered = False
+    cur_max_r = 0
+    entries: list[dict] = []
+
+    for pos in range(selected_idx + 1, len(rows)):
+        _, row = rows[pos]
+        h, l = float(row["high"]), float(row["low"])
+        ts = row[ts_col] if ts_col is not None else pos
+
+        if not trade_open and armed and h > yc_entry:
+            trade_open = True
+            armed = False
+            triggered = True
+            cur_max_r = 0
+            entries.append({"entry_time": ts, "entry": round(yc_entry, 2), "sl": round(yc_sl, 2), "max_r": 0, "sl_hit": False})
+
+        if trade_open:
+            for r in range(2, 11):
+                if h >= (yc_entry + r * yc_risk_d):
+                    cur_max_r = max(cur_max_r, r)
+                    entries[-1]["max_r"] = cur_max_r
+
+            if l < yc_sl:
+                entries[-1]["sl_hit"] = True
+                trade_open = False
+                cur_max_r = 0
+                armed = False
+        elif not armed and l < yc_entry:
+            armed = True
+
+    booked_profit = 0.0
+    booked_loss = 0.0
+    for e in entries:
+        m_r = e["max_r"]
+        t_cnt = (m_r - 1) if m_r >= 2 else 0
+        if t_cnt > 0:
+            e["profit"] = round(yc_qty * (m_r * yc_risk_d), 0)
+            booked_profit += e["profit"]
+        else:
+            e["profit"] = 0.0
+        if e["sl_hit"]:
+            e["loss"] = round(yc_actual_risk, 0)
+            booked_loss += e["loss"]
+        else:
+            e["loss"] = 0.0
+
+    return {
+        "selected": True,
+        "triggered": triggered,
+        "entry": round(yc_entry, 2),
+        "sl": round(yc_sl, 2),
+        "lots": yc_lots,
+        "qty": yc_qty,
+        "entries": entries,
+        "booked_profit": round(booked_profit, 0),
+        "booked_loss": round(booked_loss, 0),
+        "net_pnl": round(booked_profit - booked_loss, 0),
+    }
 
 
 def select_atm_strike(
@@ -93,8 +232,7 @@ def filter_lowest_level_in_range(
     ]
     if not in_range:
         return []
-    lowest = min(in_range, key=lambda c: float(c["entry_level"]))
-    return [lowest]
+    return [min(in_range, key=lambda c: float(c["entry_level"]))]
 
 
 def select_strikes_in_premium_range(
@@ -128,13 +266,15 @@ def select_strikes_in_premium_range(
     return selected
 
 
-def init_strike_state(prev_high: float, prev_low: float, prev_close: float) -> dict:
+def init_strike_state(prev_high: float, prev_low: float, prev_close: float, sl_points: float = 10.0) -> dict:
     pivots = compute_pivots(prev_high, prev_low, prev_close)
+    smart_lvls = compute_smart_levels(prev_close, sl_points=sl_points)
     return {
         "last_ts": None,
         "bar_index": -1,
         "pivots": pivots,
         "pivot_p": pivots[0],
+        "smart_levels": smart_lvls,
         "day_low": None,
         "prev_day_low": None,
         "day_high": None,
@@ -367,7 +507,7 @@ def process_strike_incremental(
                 state["day_low"] = l
                 state["low_bar_high"] = h
                 state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
-                state["low_bar_hammer"] = _is_valid_hammer(o, h, l, c)
+                state["low_bar_hammer"] = is_valid_hammer_candle(o, h, l, c)
                 state["low_bar"] = i
                 state["confirmed"] = False
                 state["entry_level"] = None
@@ -399,7 +539,7 @@ def process_strike_incremental(
                 state["day_low"] = l
                 state["low_bar_high"] = h
                 state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
-                state["low_bar_hammer"] = _is_valid_hammer(o, h, l, c)
+                state["low_bar_hammer"] = is_valid_hammer_candle(o, h, l, c)
                 state["low_bar"] = i
                 state["confirmed"] = False
                 state["entry_level"] = None
@@ -416,7 +556,7 @@ def process_strike_incremental(
             state["day_low"] = l
             state["low_bar_high"] = h
             state["swept_pivot"] = find_swept_pivot_above_low(l, pivots, max_sweep_depth)
-            state["low_bar_hammer"] = _is_valid_hammer(o, h, l, c)
+            state["low_bar_hammer"] = is_valid_hammer_candle(o, h, l, c)
             state["low_bar"] = i
             state["confirmed"] = False
 
