@@ -1,71 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
-import os
 import pandas as pd
 import streamlit as st
-
-try:
-    from credentials_manager import (
-        load_saved_credentials,
-        render_credentials_panel,
-        apply_proxy_env,
-    )
-except ImportError:
-    def load_saved_credentials() -> dict:
-        return {
-            "user_id": st.session_state.get("lq_cred_user_id", ""),
-            "dhan_client_id": st.session_state.get("lq_cred_dhan_client_id", ""),
-            "dhan_access_token": st.session_state.get("lq_cred_dhan_access_token", ""),
-            "proxy_url": st.session_state.get("lq_cred_proxy_url", ""),
-        }
-
-    def apply_proxy_env(proxy_url: str | None) -> None:
-        if proxy_url and str(proxy_url).strip():
-            url = str(proxy_url).strip()
-            os.environ["HTTP_PROXY"] = url
-            os.environ["HTTPS_PROXY"] = url
-
-    def render_credentials_panel(expanded_default: bool = True) -> dict:
-        with st.expander("🔑 Daily Credentials & Static IP", expanded=expanded_default):
-            user_id = st.text_input(
-                "User / Trader ID",
-                value=st.session_state.get("lq_cred_user_id", ""),
-                key="lq_cred_user_id_input",
-            )
-            client_id = st.text_input(
-                "Dhan Client ID",
-                value=st.session_state.get("lq_cred_dhan_client_id", ""),
-                type="password",
-                key="lq_cred_dhan_client_id_input",
-            )
-            access_token = st.text_input(
-                "Dhan Access Token (24h)",
-                value=st.session_state.get("lq_cred_dhan_access_token", ""),
-                type="password",
-                key="lq_cred_dhan_access_token_input",
-            )
-            proxy_url = st.text_input(
-                "TrueIP / Static Proxy URL (Optional)",
-                value=st.session_state.get("lq_cred_proxy_url", ""),
-                key="lq_cred_proxy_url_input",
-            )
-            st.session_state["lq_cred_user_id"] = user_id.strip()
-            st.session_state["lq_cred_dhan_client_id"] = client_id.strip()
-            st.session_state["lq_cred_dhan_access_token"] = access_token.strip()
-            st.session_state["lq_cred_proxy_url"] = proxy_url.strip()
-
-        return {
-            "user_id": st.session_state.get("lq_cred_user_id", ""),
-            "dhan_client_id": st.session_state.get("lq_cred_dhan_client_id", ""),
-            "dhan_access_token": st.session_state.get("lq_cred_dhan_access_token", ""),
-            "proxy_url": st.session_state.get("lq_cred_proxy_url", ""),
-        }
-
-# =============================================================================
-# 0. LOAD SAVED CREDENTIALS & APPLY TRUEIP STATIC IP PROXY BEFORE DHAN IMPORTS
-# =============================================================================
-_boot_creds = load_saved_credentials()
-apply_proxy_env(_boot_creds.get("proxy_url", ""))
 
 from auth_manager import require_login_and_token
 from dhan_client import (
@@ -80,41 +16,105 @@ from dhan_client import (
     execute_entries_auto,
 )
 from strategy import init_strike_state, process_strike_incremental
-from ui_v2 import inject_v2_theme, render_v2_strike_table, render_v2_trade_log
 
 st.set_page_config(
-    page_title="LEO QUANTA V2 — Live DhanHQ Dashboard",
+    page_title="LEO QUANTA",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-if "v2_theme" not in st.session_state:
-    st.session_state["v2_theme"] = "Day Mode"
-if "v2_paper_on" not in st.session_state:
-    st.session_state["v2_paper_on"] = False
-if "v2_real_on" not in st.session_state:
-    st.session_state["v2_real_on"] = False
+# Clean minimalist white & navy styling (hides Streamlit menu/deploy clutter)
+st.markdown(
+    """
+    <style>
+    div[data-testid="stToolbar"] { display: none !important; }
+    div[data-testid="stDecoration"] { display: none !important; }
+    div[data-testid="stStatusWidget"] { visibility: hidden !important; }
+    #MainMenu { visibility: hidden; }
+    footer { visibility: hidden; }
+
+    .stApp {
+        background-color: #F7F9FC;
+        color: #0F172A;
+    }
+    .block-container {
+        max-width: 1360px;
+        padding-top: 1.4rem;
+        padding-bottom: 2rem;
+    }
+    .lq-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 14px 18px;
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        margin-bottom: 14px;
+    }
+    .lq-brand {
+        font-size: 20px;
+        font-weight: 800;
+        color: #071B49;
+        margin: 0;
+    }
+    .lq-meta {
+        font-size: 12px;
+        color: #64748B;
+        margin-top: 2px;
+    }
+    .lq-pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        margin-left: 6px;
+    }
+    .lq-on { background: #E6F8F0; color: #0CA66A; }
+    .lq-off { background: #FDECEC; color: #E53945; }
+    .lq-idle { background: #F1F5F9; color: #475569; }
+    .lq-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 14px 16px;
+    }
+    .lq-k-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: #64748B;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    .lq-k-val {
+        font-size: 22px;
+        font-weight: 800;
+        color: #0F172A;
+        margin-top: 4px;
+    }
+    .c-green { color: #0CA66A; }
+    .c-red { color: #E53945; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# =============================================================================
+# 1. AUTHENTICATION & STATE
+# =============================================================================
+auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
+
+if "v2_mode" not in st.session_state:
+    st.session_state["v2_mode"] = "OFF"
+if "v2_real_confirmed" not in st.session_state:
+    st.session_state["v2_real_confirmed"] = False
 
 
-def _safe_inject_theme(theme_name: str) -> None:
-    try:
-        inject_v2_theme(theme_name)
-    except TypeError:
-        inject_v2_theme()
-
-
-_safe_inject_theme(st.session_state["v2_theme"])
-
-
-def _on_v2_paper():
-    if st.session_state["v2_paper_on"]:
-        st.session_state["v2_real_on"] = False
-
-
-def _on_v2_real():
-    if st.session_state["v2_real_on"]:
-        st.session_state["v2_paper_on"] = False
+def _on_mode_change():
+    if st.session_state["v2_mode"] != "REAL":
+        st.session_state["v2_real_confirmed"] = False
 
 
 def is_nse_market_open() -> bool:
@@ -126,116 +126,97 @@ def is_nse_market_open() -> bool:
 
 
 # =============================================================================
-# 1. SIDEBAR (DAILY CREDENTIALS BOX FIRST — NO GITHUB EDITS NEEDED)
+# 2. CLEAN SIDEBAR
 # =============================================================================
 with st.sidebar:
-    st.markdown(
-        '<div class="v2-brand">'
-        '<div class="v2-brand-title">LEO QUANTA ⚡</div>'
-        '<div class="v2-brand-sub">Institutional Dashboard V2</div>'
-        '</div>',
-        unsafe_allow_html=True,
+    st.markdown("### LEO QUANTA")
+    st.caption(f"User: **{auth_user}**  \nDhan ID: `{dhan_client_id}`")
+    st.divider()
+
+    index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
+    lot_size = 65 if index_choice == "NIFTY" else 20
+    strike_step = 50 if index_choice == "NIFTY" else 100
+    scan_date = st.date_input("Scan Date", value=datetime.today().date())
+    atm_mode = st.radio(
+        "ATM Mode",
+        ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"],
+        index=0,
+    )
+    manual_atm = st.number_input(
+        "Manual ATM Strike",
+        value=25800 if index_choice == "NIFTY" else 84500,
+        step=strike_step,
     )
 
-    creds = render_credentials_panel(expanded_default=not bool(_boot_creds.get("dhan_access_token")))
-
-    with st.expander("🎨 Dashboard Settings", expanded=True):
-        st.session_state["v2_theme"] = st.radio(
-            "Theme Mode",
-            ["Day Mode", "Night Mode"],
-            index=0 if st.session_state["v2_theme"] == "Day Mode" else 1,
-            horizontal=True,
-        )
-
-    with st.expander("⚙️ Scanner & ATM Settings", expanded=True):
-        index_choice = st.selectbox("Index", ["NIFTY", "SENSEX"])
-        lot_size = 65 if index_choice == "NIFTY" else 20
-        strike_step = 50 if index_choice == "NIFTY" else 100
-        scan_date = st.date_input("Scan Date", value=datetime.today().date())
-        atm_mode = st.radio("ATM Selection", ["Auto (Previous Day Closing)", "Auto (9:15 AM Spot Open)", "Manual"], index=0)
-        manual_atm = st.number_input("Manual ATM Strike", value=25800 if index_choice == "NIFTY" else 84500, step=strike_step)
-
-    with st.expander("🎯 9:15 AM Strike Price Filter", expanded=False):
+    with st.expander("Strike Filter", expanded=False):
         price_min = st.number_input("Min 9:15 Price (₹)", value=100, step=10)
         price_max = st.number_input("Max 9:15 Price (₹)", value=200, step=10)
-        filter_only_range = st.checkbox(f"Show ONLY ₹{price_min}–₹{price_max}", value=True)
-        num_otm_itm = st.slider("Strikes Each Side (ATM ± N)", 1, 10, 5)
+        filter_only_range = st.checkbox("Show only range", value=True)
+        num_otm_itm = st.slider("Strikes Each Side", 1, 10, 5)
 
-    with st.expander("📐 Leo Quanta Rules", expanded=False):
+    with st.expander("Trade Rules", expanded=False):
         risk_per_trade = st.number_input("Risk Per Trade (₹)", value=2500, step=500)
         target_amount = st.number_input("Target Profit (₹)", value=10000, step=500)
         max_sweep_depth = st.number_input("Max Sweep Depth (pts)", value=15.0, step=1.0)
         min_buffer = st.number_input("Min Buffer Above Pivot (pts)", value=5.0, step=0.5)
         auto_hide_weak = st.checkbox("Auto-hide weak entries (<1%)", value=True)
         enable_same_min_cap = st.checkbox("1 Entry Per Minute Cap", value=True)
-        enable_expiry_cutoff = st.checkbox("Expiry Day: No entries after 3:00 PM", value=True)
-
-    with st.expander("🛡️ Safety Settings", expanded=False):
+        enable_expiry_cutoff = st.checkbox("Expiry Day: Block after 3:00 PM", value=True)
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
 
-# =============================================================================
-# 2. USE DASHBOARD CREDENTIALS (OR FALLBACK TO AUTH_MANAGER LOGIN)
-# =============================================================================
-if creds.get("dhan_client_id") and creds.get("dhan_access_token"):
-    auth_user = creds.get("user_id") or st.session_state.get("auth_user") or "Trader"
-    dhan_client_id = creds["dhan_client_id"]
-    dhan_access_token = creds["dhan_access_token"]
-else:
-    auth_user, dhan_client_id, dhan_access_token = require_login_and_token()
-
-with st.sidebar:
-    with st.expander("👤 Account & Session", expanded=True):
-        st.success(f"Logged in as **{auth_user}**")
-        st.caption(f"Dhan ID: `{dhan_client_id}`")
-        if creds.get("proxy_url"):
-            st.caption("🌐 Static IP Proxy: Active")
-        if st.button("🔄 Refresh Live Data", use_container_width=True):
-            cached_intraday_candles.clear()
-            st.rerun()
-        if st.button("Logout", use_container_width=True):
-            for k in ("auth_user", "token_verified", "lq_cred_dhan_access_token"):
-                st.session_state.pop(k, None)
-            st.rerun()
-
-_safe_inject_theme(st.session_state["v2_theme"])
+    st.divider()
+    if st.button("Refresh Data", use_container_width=True):
+        cached_intraday_candles.clear()
+        st.rerun()
+    if st.button("Logout", use_container_width=True):
+        st.session_state["auth_user"] = None
+        st.session_state["token_verified"] = False
+        st.session_state["v2_real_confirmed"] = False
+        st.rerun()
 
 # =============================================================================
-# 3. HEADER & BRAND PHILOSOPHY
+# 3. HEADER & MODE CONTROL
 # =============================================================================
 market_open = is_nse_market_open()
-active_mode = "REAL" if st.session_state["v2_real_on"] else ("PAPER" if st.session_state["v2_paper_on"] else "OFF")
-bot_running = active_mode in ("PAPER", "REAL")
+selected_mode = st.session_state["v2_mode"]
+real_confirmed = bool(st.session_state["v2_real_confirmed"])
+active_mode = (
+    "REAL" if (selected_mode == "REAL" and real_confirmed)
+    else ("PAPER" if selected_mode == "PAPER" else "OFF")
+)
 
 st.markdown(
     f"""
-    <div class="v2-header">
+    <div class="lq-top">
         <div>
-            <p class="v2-title">LEO QUANTA ⚡</p>
-            <p class="v2-subtitle">LIVE DHANHQ / NSE AUTO-TRADING BOT</p>
+            <p class="lq-brand">LEO QUANTA</p>
+            <div class="lq-meta">{index_choice} • DhanHQ Live Scanner</div>
         </div>
-        <div class="v2-pills">
-            <span class="v2-pill {'green' if bot_running else 'orange'}">{'BOT RUNNING' if bot_running else 'BOT PAUSED'}</span>
-            <span class="v2-pill green">DHAN CONNECTED</span>
-            <span class="v2-pill {'green' if market_open else 'red'}">{'MARKET OPEN' if market_open else 'MARKET CLOSED'}</span>
-            <span class="v2-pill blue">{index_choice}</span>
+        <div>
+            <span class="lq-pill {'lq-on' if active_mode != 'OFF' else 'lq-idle'}">{active_mode}</span>
+            <span class="lq-pill {'lq-on' if market_open else 'lq-off'}">{'MARKET OPEN' if market_open else 'MARKET CLOSED'}</span>
         </div>
-    </div>
-    <div class="v2-philosophy">
-        <span class="v2-motto">TRADE LESS • WAIT MORE • PROTECT CAPITAL.</span>
-        <span class="v2-quote">"Let the algorithm handle the execution. Let discipline protect the capital."</span>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-t_col1, t_col2 = st.columns(2)
-with t_col1:
-    st.toggle("📝 Paper Trade Mode (Safe Simulation)", key="v2_paper_on", on_change=_on_v2_paper)
-with t_col2:
-    st.toggle("💸 Real Trade Mode (DhanHQ Live Orders)", key="v2_real_on", on_change=_on_v2_real)
+m_col1, m_col2 = st.columns([2, 2])
+with m_col1:
+    st.radio(
+        "Trading Mode",
+        ["OFF", "PAPER", "REAL"],
+        key="v2_mode",
+        on_change=_on_mode_change,
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+with m_col2:
+    if selected_mode == "REAL":
+        st.checkbox("Confirm live DhanHQ order execution", key="v2_real_confirmed")
 
 # =============================================================================
-# 4. LIVE AUTO-REFRESH LOOP (EVERY 10s DURING MARKET HOURS ONLY)
+# 4. LIVE DATA PANEL
 # =============================================================================
 auto_interval = "10s" if market_open else None
 
@@ -249,22 +230,16 @@ def live_v2_panel():
     df_sum = pd.DataFrame()
     df_trades = pd.DataFrame()
 
-    if scan_date.weekday() >= 5:
-        st.info(
-            f"NSE is CLOSED today (**{scan_date.strftime('%d %b %Y, %A')}**). "
-            "Your **real DhanHQ account capital** is shown below. Select a weekday (Mon–Fri) to view strikes and trades."
-        )
-    else:
+    if scan_date.weekday() < 5:
         date_str = scan_date.strftime("%Y-%m-%d")
         next_day = (scan_date + timedelta(days=1)).strftime("%Y-%m-%d")
         scrip_df = load_dhan_scrip_master()
         opt_df, nearest_expiry, exch_seg = get_option_chain_instruments(scrip_df, index_choice, scan_date)
-        is_expiry_day = (scan_date == nearest_expiry)
+        is_expiry_day = scan_date == nearest_expiry
 
-        if is_expiry_day and enable_expiry_cutoff:
-            st.warning(f"⚠️ **EXPIRY DAY ({nearest_expiry})** — New entries after **3:00 PM IST (15:00)** are automatically blocked.")
-
-        atm_strike = cached_atm_strike(dhan_client_id, dhan_access_token, index_choice, atm_mode, date_str, strike_step, int(manual_atm))
+        atm_strike = cached_atm_strike(
+            dhan_client_id, dhan_access_token, index_choice, atm_mode, date_str, strike_step, int(manual_atm)
+        )
         strikes = [atm_strike + i * strike_step for i in range(-num_otm_itm, num_otm_itm + 1)]
         tasks = []
         for s in strikes:
@@ -272,7 +247,10 @@ def live_v2_panel():
                 m = opt_df[(opt_df["STRIKE"] == float(s)) & (opt_df["SEM_OPTION_TYPE"] == opt_type)]
                 if not m.empty:
                     sec_id = str(m.iloc[0]["SEM_SMST_SECURITY_ID"])
-                    tasks.append((dhan_client_id, dhan_access_token, sec_id, exch_seg, f"{index_choice} {s} {opt_type}", s, opt_type, date_str, next_day))
+                    tasks.append((
+                        dhan_client_id, dhan_access_token, sec_id, exch_seg,
+                        f"{index_choice} {s} {opt_type}", s, opt_type, date_str, next_day,
+                    ))
 
         fetched_results = []
         with ThreadPoolExecutor(max_workers=2) as ex:
@@ -291,27 +269,42 @@ def live_v2_panel():
                 continue
 
             prev_ohlc = cached_prev_day_ohlc(dhan_client_id, dhan_access_token, sec_id, exch_seg, date_str)
-            ph, pl, pc = prev_ohlc if prev_ohlc else (float(df_intraday.iloc[0]["high"]), float(df_intraday.iloc[0]["low"]), open_915)
+            ph, pl, pc = prev_ohlc if prev_ohlc else (
+                float(df_intraday.iloc[0]["high"]),
+                float(df_intraday.iloc[0]["low"]),
+                open_915,
+            )
             fresh_state = init_strike_state(ph, pl, pc)
 
             trades, _ = process_strike_incremental(
-                df=df_intraday, strike_label=label, state=fresh_state,
-                lot_size=lot_size, risk_per_trade=risk_per_trade, target_amount=target_amount,
-                max_sweep_depth=max_sweep_depth, min_buffer_above_pivot=min_buffer, auto_hide_weak=auto_hide_weak,
+                df=df_intraday,
+                strike_label=label,
+                state=fresh_state,
+                lot_size=lot_size,
+                risk_per_trade=risk_per_trade,
+                target_amount=target_amount,
+                max_sweep_depth=max_sweep_depth,
+                min_buffer_above_pivot=min_buffer,
+                auto_hide_weak=auto_hide_weak,
             )
 
             if is_expiry_day and enable_expiry_cutoff:
                 trades = [tr for tr in trades if str(tr.get("Entry Time", "00:00")) < "15:00"]
 
             moneyness = (s - atm_strike) if opt_type == "CE" else (atm_strike - s)
-            tag = "ATM" if s == atm_strike else (f"ITM {abs(s-atm_strike)//strike_step}" if moneyness < 0 else f"OTM {abs(s-atm_strike)//strike_step}")
+            tag = "ATM" if s == atm_strike else (
+                f"ITM {abs(s - atm_strike) // strike_step}" if moneyness < 0
+                else f"OTM {abs(s - atm_strike) // strike_step}"
+            )
             strike_summary.append({
-                "Strike": label, "Type": opt_type, "Tag": tag, "9:15 Price (₹)": round(open_915, 2),
-                f"In ₹{price_min}-{price_max}?": "✅ YES" if in_range else "—",
+                "Strike": label,
+                "Type": opt_type,
+                "Tag": tag,
+                "9:15 Price": round(open_915, 2),
                 "Entries": len(trades),
-                "Target Hit": sum(1 for tr in trades if tr["Status"] == "TARGET HIT"),
-                "SL Hit": sum(1 for tr in trades if tr["Status"] == "SL HIT"),
-                "Net P&L (₹)": sum(tr["P&L (₹)"] for tr in trades),
+                "Target": sum(1 for tr in trades if tr.get("Status") == "TARGET HIT"),
+                "SL": sum(1 for tr in trades if "SL HIT" in str(tr.get("Status", ""))),
+                "Net P&L": sum(float(tr.get("P&L (₹)", 0.0)) for tr in trades),
             })
             for tr in trades:
                 tr.update({"Type": opt_type, "Tag": tag, "Security ID": sec_id, "Exchange Segment": exch_seg})
@@ -326,123 +319,60 @@ def live_v2_panel():
 
         if strike_summary:
             df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
-
-    paper_orders = st.session_state.get("paper_orders", [])
-    real_orders_bot = st.session_state.get("real_orders", [])
-    live_dhan_orders = []
-    if active_mode == "REAL":
-        try:
-            ob_resp = dhan.get_order_list()
-            if isinstance(ob_resp, dict) and ob_resp.get("status") == "success" and ob_resp.get("data"):
-                live_dhan_orders = ob_resp["data"]
-        except Exception:
-            live_dhan_orders = []
-
-    if active_mode == "PAPER":
-        op_label = "Orders / Positions (Paper)"
-        op_value = f"{len(paper_orders)} Orders"
-        op_icon = "📝"
-    elif active_mode == "REAL":
-        op_label = "Orders / Positions (Real)"
-        op_value = f"{len(live_dhan_orders) or len(real_orders_bot)} Orders"
-        op_icon = "💸"
     else:
-        op_label = "Orders & Positions"
-        op_value = "0 Orders"
-        op_icon = "📋"
+        st.info("Market is closed on weekends. Select a weekday to scan strikes.")
 
-    # =========================================================================
-    # 5. KPI CARDS (3RD CARD = ORDERS & POSITIONS)
-    # =========================================================================
+    # KPI Row
     total_entries = len(df_trades)
     target_hits = int((df_trades["Status"] == "TARGET HIT").sum()) if not df_trades.empty else 0
-    sl_hits = int((df_trades["Status"] == "SL HIT").sum()) if not df_trades.empty else 0
-    open_trades = int((df_trades["Status"] == "OPEN AT EOD").sum()) if not df_trades.empty else 0
+    sl_hits = int(df_trades["Status"].astype(str).str.contains("SL HIT").sum()) if not df_trades.empty else 0
     net_pnl = float(df_trades["P&L (₹)"].sum()) if not df_trades.empty else 0.0
     win_rate = (target_hits / (target_hits + sl_hits) * 100.0) if (target_hits + sl_hits) > 0 else 0.0
-    pnl_color_cls = "c-green" if net_pnl >= 0 else "c-red"
-    pnl_accent = "accent-green" if net_pnl >= 0 else "accent-red"
+    pnl_cls = "c-green" if net_pnl >= 0 else "c-red"
     pnl_str = f"+₹{net_pnl:,.0f}" if net_pnl > 0 else (f"-₹{abs(net_pnl):,.0f}" if net_pnl < 0 else "₹0")
 
-    st.markdown(
-        f"""
-        <div class="v2-kpi-grid-3">
-            <div class="v2-kpi-card accent-blue">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Available Capital (Dhan)</span><span class="v2-kpi-icon">💰</span></div>
-                <div class="v2-kpi-val c-blue">₹{avail_bal:,.2f}</div>
-            </div>
-            <div class="v2-kpi-card accent-orange">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Margin Utilized</span><span class="v2-kpi-icon">📊</span></div>
-                <div class="v2-kpi-val c-orange">₹{utilized_amt:,.2f}</div>
-            </div>
-            <div class="v2-kpi-card accent-purple">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">{op_label}</span><span class="v2-kpi-icon">{op_icon}</span></div>
-                <div class="v2-kpi-val c-purple">{op_value}</div>
-            </div>
-        </div>
-        <div class="v2-kpi-grid-6">
-            <div class="v2-kpi-card accent-blue">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Total Entries</span><span class="v2-kpi-icon">⚡</span></div>
-                <div class="v2-kpi-val c-blue">{total_entries}</div>
-            </div>
-            <div class="v2-kpi-card accent-green">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Target Hits</span><span class="v2-kpi-icon">🎯</span></div>
-                <div class="v2-kpi-val c-green">{target_hits}</div>
-            </div>
-            <div class="v2-kpi-card accent-red">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Stop Loss Hits</span><span class="v2-kpi-icon">🛡️</span></div>
-                <div class="v2-kpi-val c-red">{sl_hits}</div>
-            </div>
-            <div class="v2-kpi-card accent-orange">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Active / Open</span><span class="v2-kpi-icon">⏳</span></div>
-                <div class="v2-kpi-val c-orange">{open_trades}</div>
-            </div>
-            <div class="v2-kpi-card {pnl_accent}">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Net P&amp;L</span><span class="v2-kpi-icon">📈</span></div>
-                <div class="v2-kpi-val {pnl_color_cls}">{pnl_str}</div>
-            </div>
-            <div class="v2-kpi-card accent-purple">
-                <div class="v2-kpi-top"><span class="v2-kpi-label">Win Rate</span><span class="v2-kpi-icon">🏆</span></div>
-                <div class="v2-kpi-val c-purple">{win_rate:.1f}%</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    k1, k2, k3, k4 = st.columns(4)
+    k1.markdown(f'<div class="lq-card"><div class="lq-k-label">Available Capital</div><div class="lq-k-val">₹{avail_bal:,.0f}</div></div>', unsafe_allow_html=True)
+    k2.markdown(f'<div class="lq-card"><div class="lq-k-label">Margin Utilized</div><div class="lq-k-val">₹{utilized_amt:,.0f}</div></div>', unsafe_allow_html=True)
+    k3.markdown(f'<div class="lq-card"><div class="lq-k-label">Net P&amp;L ({total_entries} trades)</div><div class="lq-k-val {pnl_cls}">{pnl_str}</div></div>', unsafe_allow_html=True)
+    k4.markdown(f'<div class="lq-card"><div class="lq-k-label">Win Rate</div><div class="lq-k-val">{win_rate:.1f}%</div></div>', unsafe_allow_html=True)
 
-    # =========================================================================
-    # 6. ORDERS & POSITIONS PANEL (PAPER OR REAL BASED ON TOGGLE)
-    # =========================================================================
-    if active_mode == "PAPER":
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📝 Paper Orders &amp; Positions</span><span class="v2-section-badge">SIMULATED BUY / SELL</span></div>', unsafe_allow_html=True)
-        if paper_orders:
-            st.dataframe(pd.DataFrame(paper_orders), use_container_width=True, hide_index=True)
+    st.write("")
+    tab_scan, tab_trades, tab_orders = st.tabs(["Strike Scanner", "Trade Log", "Orders"])
+
+    with tab_scan:
+        if not df_sum.empty:
+            st.dataframe(df_sum, use_container_width=True, hide_index=True)
         else:
-            st.info("Paper Trade Mode is ON — waiting for valid NSE scanner Buy/Sell entries.")
-    elif active_mode == "REAL":
-        st.markdown('<div class="v2-section"><span class="v2-section-title">💸 Real Orders &amp; Positions (DhanHQ)</span><span class="v2-section-badge">LIVE MONEY</span></div>', unsafe_allow_html=True)
-        t_ob, t_bot = st.tabs(["📘 Live DhanHQ Order Book", "🧾 Bot Execution Log"])
-        with t_ob:
-            if live_dhan_orders:
-                st.dataframe(pd.DataFrame(live_dhan_orders), use_container_width=True, hide_index=True)
-            else:
-                st.info("No live real-money orders found in DhanHQ Order Book for today.")
-        with t_bot:
-            if real_orders_bot:
-                st.dataframe(pd.DataFrame(real_orders_bot), use_container_width=True, hide_index=True)
-            else:
-                st.info("Real Trade Mode is ON — waiting for live NSE entries.")
+            st.info("No strikes matched the current filter.")
 
-    # =========================================================================
-    # 7. STRIKE SCANNER & TRADE LOG
-    # =========================================================================
-    if not df_sum.empty:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">🎯 Strike Scanner (Real NSE Data)</span><span class="v2-section-badge">AUTO 10S LIVE</span></div>', unsafe_allow_html=True)
-        render_v2_strike_table(df_sum, int(price_min), int(price_max))
+    with tab_trades:
+        if not df_trades.empty:
+            st.dataframe(df_trades, use_container_width=True, hide_index=True)
+        else:
+            st.info("No trades generated.")
 
-    if not df_trades.empty:
-        st.markdown('<div class="v2-section"><span class="v2-section-title">📜 Trade Log</span><span class="v2-section-badge">LEO QUANTA RULES</span></div>', unsafe_allow_html=True)
-        render_v2_trade_log(df_trades)
+    with tab_orders:
+        if active_mode == "PAPER":
+            paper_orders = st.session_state.get("paper_orders", [])
+            if paper_orders:
+                st.dataframe(pd.DataFrame(paper_orders), use_container_width=True, hide_index=True)
+            else:
+                st.info("No paper orders yet.")
+        elif active_mode == "REAL":
+            live_orders = []
+            try:
+                ob = dhan.get_order_list()
+                if isinstance(ob, dict) and ob.get("status") == "success" and ob.get("data"):
+                    live_orders = ob["data"]
+            except Exception:
+                pass
+            if live_orders:
+                st.dataframe(pd.DataFrame(live_orders), use_container_width=True, hide_index=True)
+            else:
+                st.info("No live orders found in DhanHQ.")
+        else:
+            st.info("Trading mode is OFF.")
 
 
 live_v2_panel()
