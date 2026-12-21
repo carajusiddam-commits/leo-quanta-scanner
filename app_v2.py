@@ -32,7 +32,15 @@ if "v2_paper_on" not in st.session_state:
 if "v2_real_on" not in st.session_state:
     st.session_state["v2_real_on"] = False
 
-inject_v2_theme(st.session_state["v2_theme"])
+
+def _safe_inject_theme(theme_name: str) -> None:
+    try:
+        inject_v2_theme(theme_name)
+    except TypeError:
+        inject_v2_theme()
+
+
+_safe_inject_theme(st.session_state["v2_theme"])
 
 # =============================================================================
 # 1. MANDATORY LOGIN / REGISTRATION & 24-HOUR DHAN TOKEN CHECK
@@ -114,7 +122,7 @@ with st.sidebar:
     with st.expander("🛡️ Safety Settings", expanded=False):
         auto_sl_live = st.checkbox("Auto-place SL order on Real Trade", value=True)
 
-inject_v2_theme(st.session_state["v2_theme"])
+_safe_inject_theme(st.session_state["v2_theme"])
 
 # =============================================================================
 # 3. HEADER & BRAND PHILOSOPHY
@@ -228,9 +236,16 @@ def live_v2_panel():
         if strike_summary:
             df_sum = pd.DataFrame(strike_summary).sort_values("Strike").reset_index(drop=True)
         if all_trades:
-            df_trades = pd.DataFrame(all_trades).sort_values(by=["Entry Time", "Strike"]).reset_index(drop=True)
+            df_trades = pd.DataFrame(all_trades)
             if enable_same_min_cap:
-                df_trades = df_trades.groupby("Entry Time", sort=False).head(1).reset_index(drop=True)
+                in_band = df_trades[(df_trades["Entry"] >= price_min) & (df_trades["Entry"] <= price_max)]
+                if not in_band.empty:
+                    df_trades = in_band.sort_values(by=["Entry Time", "Entry", "Strike"]).groupby("Entry Time", sort=False).head(1).reset_index(drop=True)
+                else:
+                    df_trades = df_trades.sort_values(by=["Entry Time", "Entry", "Strike"]).groupby("Entry Time", sort=False).head(1).reset_index(drop=True)
+            else:
+                df_trades = df_trades.sort_values(by=["Entry Time", "Strike"]).reset_index(drop=True)
+
             if active_mode in ("PAPER", "REAL"):
                 execute_entries_auto(df_trades, active_mode, dhan, date_str, auto_sl_live, is_live_now)
 
