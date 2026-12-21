@@ -1,569 +1,664 @@
-#!/usr/bin/env python3
+
+"""LEO QUANTA - Python strategy engine
+
+Only LEO Quanta Day-Low breakout logic.
+No Businessman Smart Levels, Yellow Candle or Pivot logic.
 """
-LEO QUANTA - multi-strike option strategy
-(faithful Python port of the LEO Quanta module of the BUSINESSMAN Pine script,
- plus the extra rules below)
 
-ONE ENGINE, TWO USES: the backtest (this file's CLI) and a live app both call
-`LeoEngine`, so what you back-test is exactly what trades live.
-
-LOGIC (same as the Pine script)
-  Day-Low candle      lowest candle of the day, per strike (a new lower low replaces it).
-  Mode B Direct       a later candle (1..max_wait_candles after the low candle) breaks
-                      the low candle's HIGH, is green, and the low candle has >= 5 pts
-                      clearance above the nearest pivot below it.
-                      ENTRY = high of the trigger candle, SL = day-low.
-  Mode A Pivot Sweep  low dipped (<=15 pts) below a pivot level -> trigger = a green candle
-                      that closes back ABOVE that pivot (within 8 candles).
-  Sizing/exits        lots = round(risk/ (entry-SL) / lot), SL clamped to 10 %, fixed
-                      Rs target, target checked before SL on the same candle, cooldown
-                      after target, SL-cooldown after a SL that had moved +1 %,
-                      weak entries (never +1 %) are hidden / not counted.
-  Pivots              daily Traditional pivots from the PREVIOUS day's H/L/C of the SAME
-                      strike (+ prev close and prev close / 2), exactly as in Pine.
-
-EXTRA RULES (from you)
-  1. The 9:15 candle is NOT a day-low candidate if its range (high-low) > 25 pts.
-  2. Only strikes whose 9:15 price is within 100-200 are traded (`--filter-price`).
-  3. If several strikes of the SAME side (CE or PE) trigger on the SAME candle, only
-     ONE is taken: the strike whose day-low candle formed first (tie -> smaller SL %).
-     The rest are rejected. A later entry on another strike (e.g. 9:25) is allowed.
-
-TIMEFRAME  Use the SAME timeframe as your TradingView chart (2 minutes). 1-minute data is
-           aggregated to `--tf` minutes, candles start at 9:15, 9:17, ...
-
-INPUT CSV (long format, one row per candle per strike)
-  datetime, strike, side (CE/PE), open, high, low, close      [optional: expiry]
-  or a `symbol` column ending in <strike>CE / <strike>PE.
-  Include the PREVIOUS trading day's candles too - pivots need them.
-
-LIVE USE (closed candles; optional intrabar preview)
-    eng = LeoEngine(cfg, lot, levels, universe)       # one engine per trading day
-    sig = eng.peek(ts, forming_rows)                  # optional: intrabar preview, no state change
-    eng.fire(sig[0])                                  # you placed that order live
-    out = eng.process(ts, closed_rows)                # on candle close; out["entries"], out["rejected"]
-    Only act on a signal if it is fresh (its candle just closed) - never replay old ones as orders.
-"""
 from __future__ import annotations
 
-import argparse
-import copy
-import math
-import os
-import re
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass, field
+from datetime import date, datetime, time
+from math import floor, isfinite
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from zoneinfo import ZoneInfo
 
-import pandas as pd
-
-Key = Tuple[str, float, str]          # (expiry, strike, side)
-_LEVELS = ("P", "S1", "S2", "S3", "R1", "R2", "PDC", "MID")   # same order as the Pine helper
+IST = ZoneInfo("Asia/Kolkata")
 
 
-# =============================================================================
-# CONFIG
-# =============================================================================
+@dataclass(frozen=True)
+class Candle:
+    symbol: str
+    timestamp: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    underlying: str = "NIFTY"
+    option_type: str = "CE"
+    strike: Optional[int] = None
+
+    def normalized_timestamp(self, timezone=IST):
+        ts = self.timestamp
+        if ts.tzinfo is None:
+            return ts.replace(tzinfo=timezone)
+        return ts.astimezone(timezone)
+
+    def validate(self):
+        if not self.symbol or not self.symbol.strip():
+            raise ValueError("Candle.symbol cannot be empty")
+        values = (self.open, self.high, self.low, self.close)
+        if not all(isfinite(float(v)) for v in values):
+            raise ValueError(f"Non-finite OHLC: {self.symbol}")
+        if self.low <= 0 or self.high <= 0:
+            raise ValueError("Option prices must be positive")
+        if self.high < max(self.open, self.close, self.low):
+            raise ValueError(f"Invalid HIGH: {self.symbol}")
+        if self.low > min(self.open, self.close, self.high):
+            raise ValueError(f"Invalid LOW: {self.symbol}")
+
+
 @dataclass
-class Config:
-    # chart timeframe (minutes) - TradingView chart is 2m
-    tf_min: int = 2
-    # candle (hammer) tag
-    wick_mult: float = 0.0
-    up_wick_max: float = 0.5
-    max_body_ratio: float = 0.9
-    # entry logic (Pine defaults)
-    max_wait_candles: int = 4
-    reclaim_window: int = 8
-    max_sweep_depth_pts: float = 15.0
-    min_buffer_above_pivot: float = 5.0
-    require_green_breakout: bool = True
-    use_pivots: bool = True
-    use_triple_confirm: bool = True
-    require_unclamped_sl: bool = True
-    # your extra rules
-    big_open_candle_pts: float = 25.0
-    min_premium: float = 100.0
-    max_premium: float = 200.0
-    filter_price: str = "open"        # open | close (of the 9:15 candle) | entry | off
-    # sizing / exits
+class LeoQuantaConfig:
     risk_per_trade: float = 2500.0
     target_amount: float = 10000.0
     max_sl_percent: float = 10.0
-    cooldown_period: int = 5
-    sl_cooldown_percent: float = 5.0
-    enforce_cooldown_move_pct: float = 1.0
-    auto_hide_weak_entry: bool = True
-    # session
-    session_start: str = "09:15"
-    session_end: str = "15:30"
-    tz: str = "Asia/Kolkata"
-    mintick: float = 0.05
-    rolling_days: int = 10
+
+    premium_min: float = 100.0
+    premium_max: float = 200.0
+
+    opening_candle_time: time = time(9, 15)
+    market_start: time = time(9, 15)
+    market_end: time = time(15, 30)
+    opening_candle_max_range: float = 25.0
+
+    timezone_name: str = "Asia/Kolkata"
+    allowed_option_types: Tuple[str, ...] = ("CE",)
+
+    lot_size_by_underlying: Mapping[str, int] = field(
+        default_factory=lambda: {"NIFTY": 65, "SENSEX": 20}
+    )
+    default_lot_size: int = 65
+
+    cooldown_bars_after_target: int = 5
+    pine_lot_rounding: bool = True
+
+    def __post_init__(self):
+        if self.risk_per_trade <= 0:
+            raise ValueError("Risk must be positive")
+        if self.target_amount <= 0:
+            raise ValueError("Target must be positive")
+        if not (0 < self.max_sl_percent < 100):
+            raise ValueError("Invalid SL percentage")
+        if self.premium_min <= 0 or self.premium_max < self.premium_min:
+            raise ValueError("Invalid premium range")
+        if self.opening_candle_max_range < 0:
+            raise ValueError("Invalid opening range")
+        if self.cooldown_bars_after_target < 0:
+            raise ValueError("Invalid cooldown")
+        if not self.allowed_option_types:
+            raise ValueError("Option type cannot be empty")
 
 
-def detect_lot(symbol: str, instrument: str) -> int:
-    if instrument.lower() == "sensex":
-        return 20
-    if instrument.lower() == "nifty":
-        return 65
-    s = symbol.upper()
-    return 20 if ("SENSEX" in s or "BSX" in s) else 65
-
-
-# =============================================================================
-# DATA
-# =============================================================================
-def load_data(path: str, cfg: Config) -> pd.DataFrame:
-    df = pd.read_csv(path)
-    df.columns = [c.strip().lower() for c in df.columns]
-    tcol = next((c for c in ("datetime", "time", "timestamp", "date") if c in df.columns), None)
-    if tcol is None:
-        raise ValueError("CSV needs a datetime column")
-    df["dt"] = pd.to_datetime(df[tcol])
-    df["dt"] = df["dt"].dt.tz_localize(cfg.tz) if df["dt"].dt.tz is None else df["dt"].dt.tz_convert(cfg.tz)
-
-    side_col = next((c for c in ("side", "option_type", "opt_type", "type", "cepe") if c in df.columns), None)
-    if "strike" in df.columns and side_col:
-        df["side"] = df[side_col].astype(str).str.upper().replace({"CALL": "CE", "PUT": "PE", "C": "CE", "P": "PE"})
-    elif "symbol" in df.columns:
-        ex = df["symbol"].astype(str).str.extract(r"(\d{3,6})\s*(CE|PE)\s*$", flags=re.I)
-        df["strike"], df["side"] = pd.to_numeric(ex[0]), ex[1].str.upper()
-    else:
-        raise ValueError("CSV needs strike + side columns (or a symbol ending with <strike>CE/PE)")
-    if "expiry" not in df.columns:
-        df["expiry"] = ""
-    df["expiry"] = df["expiry"].astype(str)
-
-    df = df.dropna(subset=["strike", "side"])
-    df = df[df["side"].isin(["CE", "PE"])].copy()
-    df["strike"] = df["strike"].astype(float)
-    t = df["dt"].dt.strftime("%H:%M")
-    df = df[(t >= cfg.session_start) & (t < cfg.session_end)]
-    df = df.drop_duplicates(["dt", "expiry", "strike", "side"]).sort_values("dt").reset_index(drop=True)
-    df["day"] = df["dt"].dt.date
-    return df[["dt", "day", "expiry", "strike", "side", "open", "high", "low", "close"]]
-
-
-def to_timeframe(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
-    """Aggregate to the chart timeframe; candles start at session_start (9:15, 9:17, ...)."""
-    tf = cfg.tf_min
-    if not tf or df.empty:
-        return df
-    step = df.groupby(["expiry", "strike", "side", "day"])["dt"].diff().dropna().median()
-    step_min = step.total_seconds() / 60 if pd.notna(step) else tf
-    if step_min > tf:
-        print(f"WARNING: data candles are {step_min:.0f}m, larger than --tf {tf}; using data as is.")
-        return df
-    sh, sm = (int(x) for x in cfg.session_start.split(":"))
-    mins = df["dt"].dt.hour * 60 + df["dt"].dt.minute - (sh * 60 + sm)
-    df = df.copy()
-    df["bstart"] = df["dt"].dt.floor("min") - pd.to_timedelta(mins % tf, unit="m")
-    out = (df.groupby(["bstart", "expiry", "strike", "side"], sort=False)
-             .agg(day=("day", "first"), open=("open", "first"), high=("high", "max"),
-                  low=("low", "min"), close=("close", "last"))
-             .reset_index().rename(columns={"bstart": "dt"}))
-    return out.sort_values("dt").reset_index(drop=True)[
-        ["dt", "day", "expiry", "strike", "side", "open", "high", "low", "close"]]
-
-
-def build_levels(df: pd.DataFrame) -> Dict[tuple, dict]:
-    """(day, expiry, strike, side) -> pivot levels from that strike's PREVIOUS trading day."""
-    agg = (df.groupby(["expiry", "strike", "side", "day"])
-             .agg(h=("high", "max"), l=("low", "min"), c=("close", "last")).reset_index()
-             .sort_values(["expiry", "strike", "side", "day"]))
-    out: Dict[tuple, dict] = {}
-    for (exp, k, s), g in agg.groupby(["expiry", "strike", "side"]):
-        prev = None
-        for r in g.itertuples(index=False):
-            if prev is None:
-                out[(r.day, exp, k, s)] = {x: None for x in _LEVELS}
-            else:
-                pdh, pdl, pdc = prev.h, prev.l, prev.c
-                p = (pdh + pdl + pdc) / 3
-                out[(r.day, exp, k, s)] = {
-                    "P": p, "R1": 2 * p - pdl, "R2": p + (pdh - pdl),
-                    "S1": 2 * p - pdh, "S2": p - (pdh - pdl), "S3": pdl - 2 * (pdh - p),
-                    "PDC": pdc, "MID": pdc / 2.0}
-            prev = r
-    return out
-
-
-def select_universe(day: pd.DataFrame, cfg: Config) -> Optional[set]:
-    """Strikes allowed today. None = all strikes (filter off / checked on entry)."""
-    if cfg.filter_price not in ("open", "close"):
-        return None
-    first = day[day["dt"].dt.strftime("%H:%M") == cfg.session_start]
-    col = "open" if cfg.filter_price == "open" else "close"
-    ok = first[(first[col] >= cfg.min_premium) & (first[col] <= cfg.max_premium)]
-    return {(r.expiry, r.strike, r.side) for r in ok.itertuples(index=False)}
-
-
-# =============================================================================
-# CANDLE / PIVOT HELPERS (same as Pine)
-# =============================================================================
-def is_valid_hammer(o, h, l, c, cfg: Config) -> bool:
-    rng = h - l
-    body = abs(c - o)
-    body_adj = max(body, cfg.mintick)
-    low_wick = (o - l) if c > o else (c - l)
-    up_wick = (h - c) if c > o else (h - o)
-    zero_tip = up_wick <= cfg.mintick * 0.1 or up_wick <= cfg.up_wick_max * body_adj
-    return low_wick >= cfg.wick_mult * body_adj and zero_tip and body <= cfg.max_body_ratio * rng
-
-
-def find_swept_pivot_above_low(low: float, lv: dict, cfg: Config) -> Optional[float]:
-    found, best = None, cfg.max_sweep_depth_pts + 1.0
-    for k in _LEVELS:
-        v = lv.get(k)
-        if v is not None and low < v and (v - low) <= cfg.max_sweep_depth_pts and (v - low) < best:
-            best, found = v - low, v
-    return found
-
-
-def has_clean_clearance_above_pivot(low: float, lv: dict, cfg: Config) -> bool:
-    below = [lv[k] for k in _LEVELS if lv.get(k) is not None and lv[k] <= low]
-    return (not below) or ((low - max(below)) >= cfg.min_buffer_above_pivot)
-
-
-# =============================================================================
-# ONE STRIKE - LEO state machine for one day
-# =============================================================================
 @dataclass
-class Trade:
-    expiry: str
-    strike: float
-    side: str
-    mode: str
-    low_candle_time: object
-    entry_time: object
-    entry: float
-    sl: float
-    target: float
+class LeoSignal:
+    strategy: str
+    symbol: str
+    underlying: str
+    option_type: str
+    strike: Optional[int]
+    timestamp: datetime
+
+    day_low: float
+    day_low_candle_high: float
+    day_low_candle_time: datetime
+    trigger_candle_high: float
+
+    entry_price: float
+    stop_loss: float
+    target_price: float
+    risk_points: float
+
+    lot_size: int
     lots: int
-    qty: int
-    risk: float
+    quantity: int
+    planned_risk: float
+    exact_risk: float
+    capital_required: float
     potential_profit: float
-    money_candle: bool = False
-    perfect: bool = False
-    status: str = "ACTIVE"
-    pnl: float = 0.0
-    exit_time: object = None
+
+    message: str = "LEO QUANTA BUY SIGNAL"
+
+    def as_dict(self):
+        return {
+            "strategy": self.strategy,
+            "symbol": self.symbol,
+            "underlying": self.underlying,
+            "option_type": self.option_type,
+            "strike": self.strike,
+            "timestamp": self.timestamp.isoformat(),
+            "day_low": self.day_low,
+            "day_low_candle_high": self.day_low_candle_high,
+            "day_low_candle_time": self.day_low_candle_time.isoformat(),
+            "trigger_candle_high": self.trigger_candle_high,
+            "entry_price": self.entry_price,
+            "stop_loss": self.stop_loss,
+            "target_price": self.target_price,
+            "risk_points": self.risk_points,
+            "lot_size": self.lot_size,
+            "lots": self.lots,
+            "quantity": self.quantity,
+            "planned_risk": self.planned_risk,
+            "exact_risk": self.exact_risk,
+            "capital_required": self.capital_required,
+            "potential_profit": self.potential_profit,
+            "message": self.message,
+        }
 
 
-class StrikeLeo:
-    def __init__(self, key: Key, cfg: Config, lot: int, levels: dict):
-        self.key, self.cfg, self.lot = key, cfg, lot
-        self.levels = levels or {k: None for k in _LEVELS}
-        self.i = -1
-        self.day_low = self.low_bar_high = self.swept = None
-        self.low_bar = None
-        self.low_time = None
-        self.low_hammer = False
-        self.confirmed = False
-        self.trade_active = False
-        self.entry_count = 0
-        self.cooldown = 0
-        self.sl_cd_level = None
-        self.max_active_high = None
-        self.cur: Optional[Trade] = None
-        self.trades: List[Trade] = []
-        self.bars_since_low = 0
-        self.wait_max = cfg.max_wait_candles
-
-    def _set_low(self, r, i):
-        cfg = self.cfg
-        self.day_low, self.low_bar_high = r.low, r.high
-        self.swept = find_swept_pivot_above_low(r.low, self.levels, cfg) if cfg.use_pivots else None
-        self.low_hammer = is_valid_hammer(r.open, r.high, r.low, r.close, cfg)
-        self.low_bar, self.low_time = i, r.dt
-        self.confirmed = False
-
-    # ---- candle processing BEFORE cross-strike arbitration -> trigger candidate or None
-    def pre(self, r) -> Optional[dict]:
-        cfg = self.cfg
-        self.i += 1
-        i, o, h, l, c = self.i, r.open, r.high, r.low, r.close
-
-        if self.entry_count > 0 and self.cooldown > 0:
-            self.cooldown -= 1
-        elif self.entry_count == 0:
-            self.cooldown = 0
-            self.sl_cd_level = None
-
-        if self.trade_active:                      # manage open trade (target before SL, as Pine)
-            t = self.cur
-            self.max_active_high = max(self.max_active_high, h)
-            if h >= t.target:
-                t.status, t.pnl, t.exit_time = "TARGET HIT", t.potential_profit, r.dt
-                self.trades.append(t)
-                self.trade_active = False
-                self.cooldown = cfg.cooldown_period
-                self.max_active_high = None
-                self.cur = None
-            elif l < t.sl:
-                self.trade_active = False
-                move_pct = (self.max_active_high - t.entry) / t.entry * 100
-                weak = cfg.auto_hide_weak_entry and move_pct < cfg.enforce_cooldown_move_pct
-                self.sl_cd_level = (t.sl * (1 - cfg.sl_cooldown_percent / 100)
-                                    if move_pct >= cfg.enforce_cooldown_move_pct else None)
-                self.cooldown = 0
-                if weak:
-                    self.entry_count = max(0, self.entry_count - 1)
-                else:
-                    t.status, t.pnl, t.exit_time = "SL HIT", -t.risk, r.dt
-                    self.trades.append(t)
-                if self.day_low is None or l < self.day_low:
-                    self._set_low(r, i)
-                else:
-                    self.confirmed = True
-                    self.low_bar_high = None
-                self.max_active_high = None
-                self.cur = None
-
-        if self.entry_count > 0 and self.sl_cd_level is not None and l <= self.sl_cd_level:
-            self.sl_cd_level = None
-
-        # day-low tracking. RULE 1: a big 9:15 candle is never the day-low candle
-        is_open_candle = r.dt.strftime("%H:%M") == cfg.session_start
-        skip_low = is_open_candle and (h - l) > cfg.big_open_candle_pts
-        if not skip_low and not self.trade_active and (self.day_low is None or l < self.day_low):
-            self._set_low(r, i)
-
-        # trigger
-        self.bars_since_low = (i - self.low_bar) if self.low_bar is not None else 0
-        is_sweep = self.swept is not None
-        self.wait_max = cfg.reclaim_window if is_sweep else cfg.max_wait_candles
-        green_ok = (not cfg.require_green_breakout) or c > o
-        no_cd = self.entry_count == 0 or (self.cooldown == 0 and self.sl_cd_level is None)
-
-        if (not self.trade_active and not self.confirmed and self.day_low is not None
-                and self.low_bar_high is not None and 1 <= self.bars_since_low <= self.wait_max and no_cd):
-            mode_a = is_sweep and c > self.swept and h > self.swept
-            mode_b = ((not is_sweep) and h > self.low_bar_high and
-                      ((not cfg.use_pivots) or has_clean_clearance_above_pivot(self.day_low, self.levels, cfg)))
-            if l >= self.day_low and (mode_a or mode_b) and green_ok:
-                entry = h
-                sl_pct = (entry - self.day_low) / entry * 100
-                clamped = sl_pct > cfg.max_sl_percent
-                sl = entry * (1 - cfg.max_sl_percent / 100) if clamped else self.day_low
-                risk_pts = entry - sl
-                if cfg.filter_price == "entry" and not (cfg.min_premium <= entry <= cfg.max_premium):
-                    self.confirmed = True
-                    return None
-                if risk_pts <= 0:
-                    self.confirmed = True
-                    return None
-                lots = max(1, int(math.floor((cfg.risk_per_trade / risk_pts) / self.lot + 0.5)))
-                qty = lots * self.lot
-                target = entry + cfg.target_amount / qty
-                perfect = False
-                if self.low_hammer and cfg.use_triple_confirm:
-                    p = self.levels.get("P")
-                    perfect = (p is not None and entry > p and
-                               ((not cfg.require_unclamped_sl) or sl == self.day_low))
-                return dict(expiry=self.key[0], strike=self.key[1], side=self.key[2],
-                            mode="A: Pivot Sweep & Reclaim" if mode_a else "B: Direct Breakout",
-                            time=r.dt, low_time=self.low_time, entry=entry, sl=sl, target=target,
-                            lots=lots, qty=qty, risk=risk_pts * qty, profit=(target - entry) * qty,
-                            sl_pct=(entry - sl) / entry * 100, money=self.low_hammer, perfect=perfect)
-        return None
-
-    def commit(self, c: dict):
-        self.confirmed = True
-        self.trade_active = True
-        self.entry_count += 1
-        self.max_active_high = c["entry"]
-        self.cur = Trade(c["expiry"], c["strike"], c["side"], c["mode"], c["low_time"], c["time"],
-                         c["entry"], c["sl"], c["target"], c["lots"], c["qty"], c["risk"], c["profit"],
-                         c["money"], c["perfect"])
-
-    def reject(self):
-        self.confirmed = True        # this setup is dead until a new day-low forms
-
-    def post(self):                  # window closed with no entry -> hide, NO cooldown
-        if (not self.trade_active and not self.confirmed and self.day_low is not None
-                and self.bars_since_low >= self.wait_max):
-            self.confirmed = True
-            self.low_bar_high = None
-            if self.entry_count == 0:
-                self.cooldown = 0
-                self.sl_cd_level = None
-
-    def end_of_day(self):
-        if self.trade_active and self.cur is not None:
-            self.cur.status = "OPEN AT EOD"
-            self.trades.append(self.cur)
+@dataclass
+class ExitEvent:
+    symbol: str
+    timestamp: datetime
+    exit_status: str
+    entry_price: float
+    exit_level: float
+    pnl: float
 
 
-# =============================================================================
-# ENGINE - all strikes of one trading day (shared by backtest and live)
-# =============================================================================
-class LeoEngine:
-    def __init__(self, cfg: Config, lot: int, levels: Dict[Key, dict], universe: Optional[set] = None):
-        self.cfg, self.lot, self.levels, self.universe = cfg, lot, levels, universe
-        self.states: Dict[Key, StrikeLeo] = {}
-        self.fired: Dict[Key, dict] = {}
-        self.rejected: List[dict] = []
+@dataclass
+class _Position:
+    signal: LeoSignal
+    entry_timestamp: datetime
 
-    @staticmethod
-    def _key(r) -> Key:
-        return (r.expiry, r.strike, r.side)
 
-    def _new(self, key: Key) -> StrikeLeo:
-        return StrikeLeo(key, self.cfg, self.lot, self.levels.get(key))
+@dataclass
+class _SymbolState:
+    trading_day: Optional[date] = None
+    day_low: Optional[float] = None
+    low_candle_high: Optional[float] = None
+    low_candle_time: Optional[datetime] = None
+    low_candle_sequence: Optional[int] = None
+    setup_pending: bool = False
 
-    @staticmethod
-    def _arbitrate(cands: List[dict]):
-        """RULE 3: per side, the strike whose day-low candle formed first wins."""
-        winners, losers = [], []
-        for side in ("CE", "PE"):
-            grp = sorted([c for c in cands if c["side"] == side],
-                         key=lambda c: (c["low_time"], c["sl_pct"], c["strike"]))
-            if grp:
-                winners.append(grp[0])
-                losers.extend(grp[1:])
-        return winners, losers
+    last_timestamp: Optional[datetime] = None
+    sequence: int = 0
+    cooldown_remaining: int = 0
+    active_position: Optional[_Position] = None
+    entries_today: int = 0
 
-    def peek(self, ts, rows) -> List[dict]:
-        """Intrabar preview of a FORMING candle. Never changes engine state."""
-        cands = []
-        for r in rows:
-            key = self._key(r)
-            if self.universe is not None and key not in self.universe:
+
+class LeoQuantaStrategy:
+
+    def __init__(self, config: Optional[LeoQuantaConfig] = None):
+        self.config = config or LeoQuantaConfig()
+        self.timezone = ZoneInfo(self.config.timezone_name)
+        self._states: Dict[str, _SymbolState] = {}
+        self._claimed_timestamps: Dict[datetime, str] = {}
+        self.exit_events: List[ExitEvent] = []
+
+    def process_minute(self, candles: Sequence[Candle]) -> List[LeoSignal]:
+
+        if not candles:
+            return []
+
+        normalized = []
+        seen_symbols = set()
+
+        for candle in candles:
+            candle.validate()
+            ts = candle.normalized_timestamp(self.timezone)
+
+            if candle.symbol in seen_symbols:
+                raise ValueError(
+                    f"Duplicate symbol in same minute: {candle.symbol}"
+                )
+
+            seen_symbols.add(candle.symbol)
+            normalized.append((candle, ts))
+
+        timestamps = {ts for _, ts in normalized}
+
+        if len(timestamps) != 1:
+            raise ValueError(
+                "All candles must have exactly the same timestamp"
+            )
+
+        timestamp = next(iter(timestamps))
+        timestamp_already_claimed = (
+            timestamp in self._claimed_timestamps
+        )
+
+        candidates = []
+
+        for priority_index, (candle, ts) in enumerate(normalized):
+            state = self._states.setdefault(
+                candle.symbol, _SymbolState()
+            )
+
+            candidate = self._process_one_candle(
+                candle, ts, state
+            )
+
+            if candidate is not None:
+                candidates.append(
+                    (priority_index, candidate, state)
+                )
+
+        if not candidates or timestamp_already_claimed:
+            for _, _, state in candidates:
+                state.setup_pending = False
+            return []
+
+        # First valid strike according to scanner priority wins.
+        _, winner, winning_state = candidates[0]
+
+        self._claimed_timestamps[timestamp] = winner.symbol
+
+        # Reject other signals at exactly the same timestamp.
+        for _, _, state in candidates[1:]:
+            state.setup_pending = False
+
+        winning_state.setup_pending = False
+        winning_state.active_position = _Position(
+            signal=winner,
+            entry_timestamp=timestamp,
+        )
+        winning_state.entries_today += 1
+
+        return [winner]
+
+    def process_candle(self, candle: Candle):
+        signals = self.process_minute([candle])
+        return signals[0] if signals else None
+
+    def _process_one_candle(
+        self,
+        candle: Candle,
+        ts: datetime,
+        state: _SymbolState
+    ):
+
+        local_time = ts.timetz().replace(tzinfo=None)
+        trading_day = ts.date()
+
+        # CE/PE filter
+        if candle.option_type.upper() not in {
+            value.upper()
+            for value in self.config.allowed_option_types
+        }:
+            return None
+
+        # Market session filter
+        if not (
+            self.config.market_start
+            <= local_time
+            < self.config.market_end
+        ):
+            return None
+
+        # Ignore duplicate / out-of-order candles.
+        if (
+            state.last_timestamp is not None
+            and ts <= state.last_timestamp
+        ):
+            return None
+
+        # New day reset
+        if state.trading_day != trading_day:
+            state.trading_day = trading_day
+            state.day_low = None
+            state.low_candle_high = None
+            state.low_candle_time = None
+            state.low_candle_sequence = None
+            state.setup_pending = False
+            state.sequence = 0
+            state.cooldown_remaining = 0
+            state.entries_today = 0
+
+        state.last_timestamp = ts
+        state.sequence += 1
+
+        # Manage existing position first.
+        if state.active_position is not None:
+            exit_event = self._check_exit(
+                candle, ts, state
+            )
+
+            if exit_event is None:
+                return None
+
+            self.exit_events.append(exit_event)
+            return None
+
+        # Target cooldown
+        cooldown_blocked = state.cooldown_remaining > 0
+
+        if cooldown_blocked:
+            state.cooldown_remaining -= 1
+
+        # 9:15 oversized opening candle filter.
+        if local_time == self.config.opening_candle_time:
+
+            opening_range = candle.high - candle.low
+
+            if opening_range > self.config.opening_candle_max_range:
+                state.setup_pending = False
+                return None
+
+        # Find new Day Low.
+        is_new_day_low = (
+            state.day_low is None
+            or candle.low < state.day_low
+        )
+
+        if is_new_day_low:
+
+            state.day_low = float(candle.low)
+            state.low_candle_high = float(candle.high)
+            state.low_candle_time = ts
+            state.low_candle_sequence = state.sequence
+            state.setup_pending = True
+
+            return None
+
+        # Only immediately following candle can trigger.
+        if (
+            not state.setup_pending
+            or state.low_candle_sequence is None
+        ):
+            return None
+
+        is_immediate_next_candle = (
+            state.sequence
+            == state.low_candle_sequence + 1
+        )
+
+        if not is_immediate_next_candle:
+            state.setup_pending = False
+            return None
+
+        base_low = float(state.day_low)
+        base_high = float(state.low_candle_high)
+        base_time = state.low_candle_time
+
+        # Consume setup so it cannot fire repeatedly.
+        state.setup_pending = False
+
+        # No lower low allowed on trigger candle.
+        if candle.low < base_low:
+            return None
+
+        # Breakout above Day-Low candle High.
+        if candle.high <= base_high:
+            return None
+
+        entry_price = float(candle.high)
+
+        # Option premium filter.
+        if not (
+            self.config.premium_min
+            <= entry_price
+            <= self.config.premium_max
+        ):
+            return None
+
+        # Cooldown check.
+        if cooldown_blocked:
+            return None
+
+        lot_size = self._get_lot_size(
+            candle.underlying
+        )
+
+        # Original LEO SL logic.
+        sl_percent = (
+            (entry_price - base_low) / entry_price
+        ) * 100.0
+
+        stop_loss = base_low
+
+        if sl_percent > self.config.max_sl_percent:
+            stop_loss = entry_price * (
+                1.0 - self.config.max_sl_percent / 100.0
+            )
+
+        risk_points = entry_price - stop_loss
+
+        if risk_points <= 0:
+            return None
+
+        # Lot calculation.
+        raw_lots = (
+            self.config.risk_per_trade / risk_points
+        ) / lot_size
+
+        if self.config.pine_lot_rounding:
+            lots = max(
+                1,
+                int(floor(raw_lots + 0.5))
+            )
+        else:
+            lots = int(floor(raw_lots))
+
+            if lots < 1:
+                return None
+
+        quantity = lots * lot_size
+
+        exact_risk = risk_points * quantity
+
+        target_price = entry_price + (
+            self.config.target_amount / quantity
+        )
+
+        capital_required = entry_price * quantity
+
+        potential_profit = (
+            target_price - entry_price
+        ) * quantity
+
+        return LeoSignal(
+            strategy="LEO QUANTA",
+            symbol=candle.symbol,
+            underlying=candle.underlying.upper(),
+            option_type=candle.option_type.upper(),
+            strike=candle.strike,
+            timestamp=ts,
+            day_low=base_low,
+            day_low_candle_high=base_high,
+            day_low_candle_time=base_time,
+            trigger_candle_high=float(candle.high),
+            entry_price=entry_price,
+            stop_loss=stop_loss,
+            target_price=target_price,
+            risk_points=risk_points,
+            lot_size=lot_size,
+            lots=lots,
+            quantity=quantity,
+            planned_risk=self.config.risk_per_trade,
+            exact_risk=exact_risk,
+            capital_required=capital_required,
+            potential_profit=potential_profit,
+        )
+
+    def _get_lot_size(self, underlying):
+
+        key = (
+            (underlying or "")
+            .upper()
+            .replace(" ", "")
+        )
+
+        mapping = {
+            k.upper().replace(" ", ""): v
+            for k, v in
+            self.config.lot_size_by_underlying.items()
+        }
+
+        lot_size = int(
+            mapping.get(
+                key,
+                self.config.default_lot_size
+            )
+        )
+
+        if lot_size <= 0:
+            raise ValueError(
+                f"Invalid lot size for {underlying}: {lot_size}"
+            )
+
+        return lot_size
+
+    def _check_exit(self, candle, ts, state):
+
+        position = state.active_position
+
+        if position is None:
+            return None
+
+        signal = position.signal
+
+        # Target checked before SL, matching Pine Script.
+        if candle.high >= signal.target_price:
+
+            status = "TARGET HIT"
+            exit_level = signal.target_price
+            pnl = signal.potential_profit
+
+            state.cooldown_remaining = (
+                self.config.cooldown_bars_after_target
+            )
+
+        elif candle.low < signal.stop_loss:
+
+            status = "STOP LOSS HIT"
+            exit_level = signal.stop_loss
+            pnl = -signal.exact_risk
+
+            state.cooldown_remaining = 0
+
+        else:
+            return None
+
+        state.active_position = None
+        state.setup_pending = False
+
+        return ExitEvent(
+            symbol=signal.symbol,
+            timestamp=ts,
+            exit_status=status,
+            entry_price=signal.entry_price,
+            exit_level=float(exit_level),
+            pnl=float(pnl),
+        )
+
+    def get_status(self, symbol: Optional[str] = None):
+
+        symbols = (
+            [symbol]
+            if symbol
+            else sorted(self._states)
+        )
+
+        output = {}
+
+        for key in symbols:
+
+            state = self._states.get(key)
+
+            if state is None:
                 continue
-            if key in self.fired:
-                continue
-            st = copy.deepcopy(self.states[key]) if key in self.states else self._new(key)
-            c = st.pre(r)
-            if c:
-                cands.append(c)
-        taken_sides = {f["side"] for f in self.fired.values()}
-        return [w for w in self._arbitrate(cands)[0] if w["side"] not in taken_sides]
 
-    def fire(self, cand: dict):
-        """Call after you placed the live order for a `peek` signal."""
-        self.fired[(cand["expiry"], cand["strike"], cand["side"])] = cand
+            position = (
+                state.active_position.signal
+                if state.active_position
+                else None
+            )
 
-    def process(self, ts, rows) -> dict:
-        """Process ONE closed candle timestamp for all strikes."""
-        cands, touched, forced = [], [], []
-        for r in rows:
-            key = self._key(r)
-            if self.universe is not None and key not in self.universe:
-                continue
-            st = self.states.setdefault(key, self._new(key))
-            touched.append(st)
-            c = st.pre(r)
-            if key in self.fired:
-                forced.append(self.fired.pop(key))      # already traded live intrabar
-            elif c:
-                cands.append(c)
-        entries, rejected = [], []
-        for side in ("CE", "PE"):
-            f = [c for c in forced if c["side"] == side]
-            grp = [c for c in cands if c["side"] == side]
-            if f:
-                win, lose = f[0], grp
-            elif grp:
-                w, l = self._arbitrate(grp)
-                win, lose = w[0], l
-            else:
-                continue
-            self.states[(win["expiry"], win["strike"], win["side"])].commit(win)
-            entries.append(win)
-            for lo in lose:
-                self.states[(lo["expiry"], lo["strike"], lo["side"])].reject()
-                rejected.append({"time": ts, "side": side, "strike": lo["strike"], "entry": lo["entry"],
-                                 "taken_instead": win["strike"]})
-        for st in touched:
-            st.post()
-        self.rejected.extend(rejected)
-        return {"entries": entries, "rejected": rejected}
+            output[key] = {
+                "trading_day": (
+                    state.trading_day.isoformat()
+                    if state.trading_day
+                    else None
+                ),
+                "day_low": state.day_low,
+                "low_candle_high": state.low_candle_high,
+                "low_candle_time": (
+                    state.low_candle_time.isoformat()
+                    if state.low_candle_time
+                    else None
+                ),
+                "setup_pending": state.setup_pending,
+                "active_position": (
+                    position.as_dict()
+                    if position
+                    else None
+                ),
+                "cooldown_remaining": state.cooldown_remaining,
+                "entries_today": state.entries_today,
+            }
 
-    def finish(self) -> List[Trade]:
-        out: List[Trade] = []
-        for st in self.states.values():
-            st.end_of_day()
-            out.extend(st.trades)
-        return sorted(out, key=lambda t: t.entry_time)
+        return output
+
+    def get_exit_events(self, clear=False):
+
+        events = list(self.exit_events)
+
+        if clear:
+            self.exit_events.clear()
+
+        return events
+
+    def release_position(self, symbol):
+
+        state = self._states.get(symbol)
+
+        if state is not None:
+            state.active_position = None
+
+    def reset(self):
+
+        self._states.clear()
+        self._claimed_timestamps.clear()
+        self.exit_events.clear()
 
 
-# =============================================================================
-# BACKTEST DRIVER
-# =============================================================================
-def rs(x: float) -> str:
-    return f"{'+' if x >= 0 else '-'}Rs{abs(x):,.0f}"
+# ---------------------------------------------
+# INTEGRATION EXAMPLE
+# ---------------------------------------------
+
+# from strategy import (
+#     Candle,
+#     LeoQuantaStrategy,
+#     LeoQuantaConfig
+# )
+
+# leo = LeoQuantaStrategy(
+#     LeoQuantaConfig(
+#         risk_per_trade=2500,
+#         target_amount=10000,
+#         premium_min=100,
+#         premium_max=200,
+#         allowed_option_types=("CE",),
+#     )
+# )
+
+# Pass all strikes for the SAME timestamp together.
+#
+# signals = leo.process_minute([
+#     Candle(
+#         "NIFTY_OPTION_A",
+#         ts,
+#         101, 105, 98, 104,
+#         "NIFTY", "CE", 23000
+#     ),
+#     Candle(
+#         "NIFTY_OPTION_B",
+#         ts,
+#         102, 106, 99, 105,
+#         "NIFTY", "CE", 23050
+#     ),
+# ])
+
+# for signal in signals:
+#     print(signal.as_dict())
 
 
-def run(df: pd.DataFrame, cfg: Config, lot: int):
-    levels_all = build_levels(df)
-    daily, trade_rows, rej_rows = [], [], []
-    for d, day in df.groupby("day", sort=True):
-        levels = {(e, k, s): v for (dd, e, k, s), v in levels_all.items() if dd == d}
-        eng = LeoEngine(cfg, lot, levels, select_universe(day, cfg))
-        for ts, g in day.groupby("dt", sort=True):
-            eng.process(ts, list(g.itertuples(index=False)))
-        trades = eng.finish()
-        profit = sum(t.pnl for t in trades if t.pnl > 0)
-        loss = -sum(t.pnl for t in trades if t.pnl < 0)
-        daily.append({"date": d,
-                      "strikes_scanned": len(eng.universe) if eng.universe is not None else day[["expiry", "strike", "side"]].drop_duplicates().shape[0],
-                      "entries": len(trades),
-                      "target_hits": sum(t.status == "TARGET HIT" for t in trades),
-                      "sl_hits": sum(t.status == "SL HIT" for t in trades),
-                      "open_eod": sum(t.status == "OPEN AT EOD" for t in trades),
-                      "profit": profit, "loss": loss, "net": profit - loss})
-        trade_rows += [{"date": d, **t.__dict__} for t in trades]
-        rej_rows += [{"date": d, **r} for r in eng.rejected]
-    return pd.DataFrame(daily), pd.DataFrame(trade_rows), pd.DataFrame(rej_rows)
-
-
-def main():
-    ap = argparse.ArgumentParser(description="LEO Quanta multi-strike strategy (Pine port)")
-    ap.add_argument("csv")
-    ap.add_argument("--symbol", default="", help="NIFTY / SENSEX text for lot size (65 / 20)")
-    ap.add_argument("--instrument", default="auto", choices=["auto", "nifty", "sensex"])
-    ap.add_argument("--tf", type=int, default=2, help="chart timeframe in minutes (TradingView chart = 2)")
-    ap.add_argument("--filter-price", default="open", choices=["open", "close", "entry", "off"],
-                    help="premium filter: 9:15 candle open / close, the entry price, or off")
-    ap.add_argument("--min-premium", type=float, default=100.0)
-    ap.add_argument("--max-premium", type=float, default=200.0)
-    ap.add_argument("--big-candle", type=float, default=25.0, help="9:15 candle range above this is ignored as day-low")
-    ap.add_argument("--max-wait", type=int, default=4, help="Mode B window (candles after the low candle)")
-    ap.add_argument("--no-pivots", action="store_true", help="disable pivot logic (pure direct breakout)")
-    ap.add_argument("--no-green", action="store_true")
-    ap.add_argument("--risk", type=float, default=2500.0)
-    ap.add_argument("--target", type=float, default=10000.0)
-    ap.add_argument("--days", type=int, default=10)
-    ap.add_argument("--out", default=None)
-    a = ap.parse_args()
-
-    cfg = Config(tf_min=a.tf, filter_price=a.filter_price, min_premium=a.min_premium,
-                 max_premium=a.max_premium, big_open_candle_pts=a.big_candle, max_wait_candles=a.max_wait,
-                 use_pivots=not a.no_pivots, require_green_breakout=not a.no_green,
-                 risk_per_trade=a.risk, target_amount=a.target, rolling_days=a.days)
-    lot = detect_lot(a.symbol or os.path.basename(a.csv), a.instrument)
-    df = to_timeframe(load_data(a.csv, cfg), cfg)
-    daily, trades, rejected = run(df, cfg, lot)
-
-    print(f"Lot {lot} | {cfg.tf_min}-min candles | premium {cfg.min_premium:.0f}-{cfg.max_premium:.0f} "
-          f"on {cfg.filter_price} | pivots {'on' if cfg.use_pivots else 'off'} | 9:15 candle ignored if > {cfg.big_open_candle_pts:.0f} pts\n")
-    if not daily.empty:
-        print(daily.to_string(index=False, float_format=lambda v: f"{v:,.0f}"))
-        last = daily.tail(cfg.rolling_days)
-        print(f"\n{cfg.rolling_days}DAY PL ({last['date'].iloc[0]} -> {last['date'].iloc[-1]}): {rs(last['net'].sum())}")
-    if not trades.empty:
-        show = trades[["date", "strike", "side", "mode", "entry_time", "entry", "sl", "target", "qty", "status", "pnl"]].tail(30).copy()
-        show["entry_time"] = show["entry_time"].astype(str).str[11:16]
-        print("\nLast trades:")
-        print(show.to_string(index=False, float_format=lambda v: f"{v:,.2f}"))
-    if a.out:
-        os.makedirs(a.out, exist_ok=True)
-        daily.to_csv(os.path.join(a.out, "daily_summary.csv"), index=False)
-        trades.to_csv(os.path.join(a.out, "trades.csv"), index=False)
-        rejected.to_csv(os.path.join(a.out, "rejected_same_time.csv"), index=False)
-        print(f"\nCSV results -> {a.out}/")
-
-
-if __name__ == "__main__":
-    main()
+__all__ = [
+    "Candle",
+    "LeoQuantaConfig",
+    "LeoQuantaStrategy",
+    "LeoSignal",
+    "ExitEvent",
+]
