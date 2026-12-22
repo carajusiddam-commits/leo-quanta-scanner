@@ -7,9 +7,10 @@ Candles : 1-minute (or 2-minute) candles with columns timestamp, open, high, low
 Pivots  : previous trading day's High, Low, Close of the SAME option contract.
 
 Every morning
-    contracts = candidate_contracts(spot)    # ATM, 5 ITM, 5 OTM for CE and PE
-    strikes   = select_strikes(spot, prices) # only premium 110-210 (use 9:15 price)
-    states    = {}                           # must be empty on every new day
+    strikes = candidate_contracts(spot)  # ATM, 5 ITM, 5 OTM for CE and PE: watch ALL
+    states  = {}                         # must be empty on every new day
+    Do not drop strikes by their 9:15 price. The 110-210 rule is checked on the
+    ENTRY price inside scan(), so a strike that opens at 297 and falls to 160 counts.
 On every refresh (send the whole day's candles)
     trades, rejected = scan(candles, prev_day, strikes, states)
         candles  = {(25500, "CE"): DataFrame, ...}
@@ -344,10 +345,10 @@ def pick_one_per_side(trades: list) -> tuple[list, list]:
 
 
 def scan(candles: dict, prev_day: dict, strikes: list, states: dict, session_date=None,
-         entry_range: tuple | None = None, name: str = "NIFTY", **settings) -> tuple[list, list]:
+         entry_range: tuple | None = (110.0, 210.0), name: str = "NIFTY", **settings) -> tuple[list, list]:
     """
     Runs all selected strikes. A strike added once stays watched for the whole day.
-    entry_range=(110, 210) also rejects trades whose ENTRY price is outside it.
+    Only trades whose ENTRY price is inside entry_range are taken (None = no limit).
     Returns (trades to take, rejected trades). Do not take trades from `states` directly.
     """
     trades = []
